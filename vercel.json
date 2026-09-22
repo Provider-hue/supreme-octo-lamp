@@ -1,7 +1,8 @@
 {
   "version": 2,
+  "buildCommand": "npm run generate",
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api" }
+    { "source": "/(.*)", "destination": "/api" }
   ],
   "crons": [
     {

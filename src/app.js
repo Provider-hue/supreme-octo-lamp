@@ -24,7 +24,7 @@ const corsOptions = allowedOrigin
 app.use(cors(corsOptions));
 app.use(express.json());
 
-app.use(express.static(path.join(__dirname, '..', 'client')));
+app.use(express.static(path.join(__dirname, '..', 'public')));
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 
