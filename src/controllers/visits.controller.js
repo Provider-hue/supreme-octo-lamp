@@ -40,21 +40,20 @@ async function createVisit(req, res, next) {
 
     const visitedAt = parsed.visitedAt ? new Date(parsed.visitedAt) : new Date();
 
-    const [visit] = await prisma.$transaction([
-      prisma.visit.create({
-        data: {
-          userId: parsed.userId,
-          serviceId: parsed.serviceId || null,
-          price: parsed.price,
-          notes: parsed.notes,
-          visitedAt,
-        },
-      }),
-      prisma.user.update({
-        where: { id: parsed.userId },
-        data: { lastVisitAt: visitedAt, reengagementSent: false },
-      }),
-    ]);
+    const visit = await prisma.visit.create({
+      data: {
+        userId: parsed.userId,
+        serviceId: parsed.serviceId || null,
+        price: parsed.price,
+        notes: parsed.notes,
+        visitedAt,
+      },
+    });
+
+    await prisma.user.update({
+      where: { id: parsed.userId },
+      data: { lastVisitAt: visitedAt, reengagementSent: false },
+    });
 
     return res.status(201).json(visit);
   } catch (err) {

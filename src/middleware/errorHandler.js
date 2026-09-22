@@ -17,6 +17,9 @@ function errorHandler(err, req, res, next) {
     if (err.code === 'P2002') {
       return res.status(409).json({ error: 'A record with this value already exists' });
     }
+    if (err.code === 'P2003') {
+      return res.status(400).json({ error: 'Cannot delete: this record is referenced by other data' });
+    }
     return res.status(400).json({ error: 'Database error' });
   }
 

@@ -131,6 +131,10 @@ async function updateUser(req, res, next) {
 
 async function deleteUser(req, res, next) {
   try {
+    const visitCount = await prisma.visit.count({ where: { userId: req.params.id } });
+    if (visitCount > 0) {
+      return res.status(400).json({ error: 'Cannot delete customer with visit history. Delete their visits first.' });
+    }
     await prisma.user.delete({ where: { id: req.params.id } });
     return res.status(204).end();
   } catch (err) {

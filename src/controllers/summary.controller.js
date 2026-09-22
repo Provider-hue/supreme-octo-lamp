@@ -2,13 +2,12 @@ const { prisma } = require('../lib/prisma');
 
 async function getSummary(req, res, next) {
   try {
-    const [users, visits, services, reviews, revenue] = await Promise.all([
-      prisma.user.count(),
-      prisma.visit.count(),
-      prisma.service.count({ where: { active: true } }),
-      prisma.review.count(),
-      prisma.visit.aggregate({ _sum: { price: true } }),
-    ]);
+    const users = await prisma.user.count();
+    const visits = await prisma.visit.count();
+    const services = await prisma.service.count({ where: { active: true } });
+    const reviews = await prisma.review.count();
+    const revenue = await prisma.visit.aggregate({ _sum: { price: true } });
+
     return res.json({
       users,
       visits,
