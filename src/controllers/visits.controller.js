@@ -57,7 +57,8 @@ async function createVisit(req, res, next) {
 
     return res.status(201).json(visit);
   } catch (err) {
-    return next(err);
+    console.error('VISIT CREATE ERROR:', err);
+    return res.status(500).json({ error: 'Visit create failed', detail: err.message, code: err.code });
   }
 }
 

@@ -16,7 +16,8 @@ async function getSummary(req, res, next) {
       totalEarned: revenue._sum.price || 0,
     });
   } catch (err) {
-    return next(err);
+    console.error('SUMMARY ERROR:', err);
+    return res.status(500).json({ error: 'Summary failed', detail: err.message, code: err.code });
   }
 }
 
