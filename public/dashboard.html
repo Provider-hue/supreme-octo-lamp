@@ -144,7 +144,9 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
       <div class="form-group"><label>Customer Name *</label><input id="fName" placeholder="Customer name"></div>
       <div class="form-group"><label>Date of Birth (for birthday wishes)</label><input id="fDob" type="date"></div>
       <div class="form-group"><label>Gender</label><select id="fGender"><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select></div>
-      <div class="form-group"><label>Service</label><select id="fService"></select></div>
+      <div class="form-group"><label>Service Category</label><select id="fCategory" onchange="onCategoryChange()"><option value="">Select category</option></select></div>
+      <div class="form-group" id="fServiceGroup"><label>Service</label><select id="fService"></select></div>
+      <div class="form-group" id="fCustomServiceGroup" style="display:none"><label>Custom Service Name *</label><input id="fCustomService" placeholder="e.g. Bridal Makeup"></div>
       <div class="form-group"><label>Price (&#8377;)</label><input id="fPrice" type="number" min="0" placeholder="0"></div>
       <div class="form-group"><label>Visit Date</label><input id="fDate" type="date"></div>
       <div class="form-group"><label>&nbsp;</label><button class="secondary" type="button" onclick="addNewService()">+ Create New Service</button></div>
@@ -276,7 +278,7 @@ function show(id,btn){
   if(id==='dashboard')renderDashboard();
   if(id==='allCustomers')loadCustomers();
   if(id==='customerManage')loadManage();
-  if(id==='addCustomer')populateServiceSelect();
+  if(id==='addCustomer'){populateCategorySelect();populateServiceSelect()}
   window.scrollTo({top:0,behavior:'smooth'});
 }
 function logout(){localStorage.removeItem(TOKEN_KEY);location.replace('index.html')}
@@ -412,28 +414,59 @@ async function deleteCustomer(id){
 }
 
 /* ---------- add / save customer ---------- */
+const CATEGORIES=['Face And Hair','Mehendi','Nails','Custom'];
+
+function populateCategorySelect(){
+  const sel=document.getElementById('fCategory');
+  const cur=sel.value;
+  sel.innerHTML='<option value="">Select category</option>'+CATEGORIES.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  if(cur)sel.value=cur;
+}
+
+function onCategoryChange(){
+  const cat=document.getElementById('fCategory').value;
+  const svcGroup=document.getElementById('fServiceGroup');
+  const customGroup=document.getElementById('fCustomServiceGroup');
+  if(cat==='Custom'){
+    svcGroup.style.display='none';
+    customGroup.style.display='';
+  }else{
+    svcGroup.style.display='';
+    customGroup.style.display='none';
+    populateServiceSelect();
+  }
+}
+
 function populateServiceSelect(){
   const sel=document.getElementById('fService');
+  const cat=document.getElementById('fCategory').value;
   const cur=sel.value;
-  sel.innerHTML='<option value="">— No service (visit only) —</option>'+allServices.filter(s=>s.active).map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+  const filtered=cat&&cat!=='Custom'?allServices.filter(s=>s.active&&s.category===cat):allServices.filter(s=>s.active);
+  sel.innerHTML='<option value="">— No service (visit only) —</option>'+filtered.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
   if(cur)sel.value=cur;
 }
 async function addNewService(){
-  const name=prompt('New service name (e.g. Hair Cut):');
+  const cat=document.getElementById('fCategory').value||'Custom';
+  const name=prompt('New service name for "'+cat+'" (e.g. Hair Cut):');
   if(!name||!name.trim())return;
   try{
-    const s=await api('/services',{method:'POST',body:JSON.stringify({name:name.trim()})});
+    const s=await api('/services',{method:'POST',body:JSON.stringify({name:name.trim(),category:cat==='Custom'?'Custom':cat})});
     toast('Service created: '+s.name);
     await loadServices();
+    document.getElementById('fCategory').value=s.category;
+    onCategoryChange();
     document.getElementById('fService').value=s.id;
   }catch(e){toast(e.message,true)}
 }
 function clearCustomerForm(){
   editingUserId=null;
   document.getElementById('addTitle').textContent='Add Customer';
-  ['fWhatsapp','fName','fPrice','fNotes','fDob'].forEach(id=>document.getElementById(id).value='');
+  ['fWhatsapp','fName','fPrice','fNotes','fDob','fCustomService'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('fGender').value='';
+  document.getElementById('fCategory').value='';
   document.getElementById('fService').value='';
+  document.getElementById('fServiceGroup').style.display='';
+  document.getElementById('fCustomServiceGroup').style.display='none';
   document.getElementById('fDate').value=todayISO();
 }
 async function saveCustomer(){
@@ -441,15 +474,28 @@ async function saveCustomer(){
   const name=document.getElementById('fName').value.trim();
   const dob=document.getElementById('fDob').value;
   const gender=document.getElementById('fGender').value;
-  const serviceId=document.getElementById('fService').value;
+  const category=document.getElementById('fCategory').value;
+  const customServiceName=document.getElementById('fCustomService').value.trim();
+  let serviceId=document.getElementById('fService').value;
   const priceRaw=document.getElementById('fPrice').value;
   const date=document.getElementById('fDate').value||todayISO();
   const notes=document.getElementById('fNotes').value.trim();
 
   if(!wpNo||!name){toast('WhatsApp number and name are required.',true);return}
+  if(category==='Custom'&&!customServiceName){toast('Please enter the custom service name.',true);return}
   const btn=document.getElementById('saveBtn');
   btn.disabled=true;btn.textContent='Saving...';
   try{
+    if(category==='Custom'&&customServiceName){
+      const existing=allServices.find(s=>s.name.toLowerCase()===customServiceName.toLowerCase()&&s.category==='Custom');
+      if(existing){
+        serviceId=existing.id;
+      }else{
+        const s=await api('/services',{method:'POST',body:JSON.stringify({name:customServiceName,category:'Custom'})});
+        serviceId=s.id;
+        await loadServices();
+      }
+    }
     let user=null;
     if(editingUserId){
       user=await api('/users/'+editingUserId,{method:'PATCH',body:JSON.stringify({name,wpNo,gender:gender||null,...(dob?{dob}:{})})});
@@ -510,6 +556,7 @@ function saveOfferMessage(){
 }
 
 document.getElementById('fDate').value=todayISO();
+populateCategorySelect();
 loadAll();
 </script>
 </body>
