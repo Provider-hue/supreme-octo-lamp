@@ -1,0 +1,45 @@
+const { z } = require('zod');
+const { prisma } = require('../lib/prisma');
+const { sendTemplateMessage } = require('../services/whatsapp.service');
+
+const sendSchema = z.object({
+  userIds: z.array(z.string().min(1)).min(1, 'userIds must contain at least one id'),
+  templateName: z.string().min(1),
+  params: z.array(z.union([z.string(), z.number()])).optional().default([]),
+});
+
+async function sendMessage(req, res, next) {
+  try {
+    const parsed = sendSchema.parse(req.body);
+
+    const users = await prisma.user.findMany({ where: { id: { in: parsed.userIds } } });
+    if (users.length === 0) return res.status(400).json({ error: 'No matching users' });
+
+    const results = await Promise.all(
+      users.map((u) =>
+        sendTemplateMessage(u.wpNo, parsed.templateName, parsed.params, 'MANUAL', u.id)
+      )
+    );
+
+    const sent = results.filter((r) => r.status === 'SENT').length;
+    return res.json({ total: results.length, sent, failed: results.length - sent });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function listMessageLogs(req, res, next) {
+  try {
+    const { trigger, status } = req.query;
+    const where = {};
+    if (trigger) where.triggerType = trigger;
+    if (status) where.status = status;
+
+    const logs = await prisma.messageLog.findMany({ where, orderBy: { sentAt: 'desc' } });
+    return res.json(logs);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = { sendMessage, listMessageLogs };

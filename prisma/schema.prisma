@@ -1,0 +1,84 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id               String    @id @default(cuid())
+  name             String
+  wpNo             String    @unique
+  dob              DateTime?
+  gender           String?
+  lastVisitAt      DateTime?
+  lastBirthdayYear Int?
+  reengagementSent Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+
+  visits      Visit[]
+  reviews     Review[]
+  messageLogs MessageLog[]
+}
+
+model Service {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  reviews Review[]
+  visits  Visit[]
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  userId    String
+  serviceId String
+  rating    Int      // 1-5, validated in app layer
+  comment   String?
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id])
+  service Service @relation(fields: [serviceId], references: [id])
+}
+
+model Visit {
+  id        String   @id @default(cuid())
+  userId    String
+  serviceId String?
+  price     Int?
+  notes     String?
+  visitedAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id])
+  service Service? @relation(fields: [serviceId], references: [id])
+}
+
+enum MessageTrigger {
+  MANUAL
+  BIRTHDAY_AUTO
+  REENGAGEMENT_AUTO
+}
+
+enum MessageStatus {
+  SENT
+  FAILED
+}
+
+model MessageLog {
+  id                String         @id @default(cuid())
+  userId            String
+  templateName      String
+  triggerType       MessageTrigger
+  status            MessageStatus
+  providerMessageId String?
+  errorMessage      String?
+  sentAt            DateTime       @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+}

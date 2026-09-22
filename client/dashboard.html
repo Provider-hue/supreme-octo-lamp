@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EQUALS UNISEX SALON — Admin Dashboard</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--ink:#171717;--muted:#777;--line:#e9e4df;--soft:#faf8f6;--gold:#b58a4a;--white:#fff;--green:#47734b;--red:#a84b4b}
+html{scroll-behavior:smooth}
+body{font-family:Inter,Arial,sans-serif;background:#f6f3f0;color:var(--ink)}
+button,input,select,textarea{font:inherit}button{cursor:pointer}
+
+@keyframes fadeInUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes scaleIn{from{opacity:0;transform:scale(.94) translateY(8px)}to{opacity:1;transform:scale(1) translateY(0)}}
+@keyframes slideInLeft{from{opacity:0;transform:translateX(-16px)}to{opacity:1;transform:translateX(0)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.app{display:flex;min-height:100vh}.sidebar{width:250px;background:#151515;color:#fff;padding:24px 16px;position:fixed;inset:0 auto 0 0;z-index:30;animation:slideInLeft .5s ease both}
+.brand{padding:10px 12px 28px;border-bottom:1px solid #333;display:flex;align-items:center;justify-content:center}.brand h1{font-size:18px;letter-spacing:2px}.brand p{font-size:11px;color:#aaa;margin-top:6px;letter-spacing:1.5px}.brandLogo{max-width:100%;height:auto;display:block;border-radius:10px}
+.menuToggle{display:none;position:fixed;top:14px;left:14px;z-index:40;width:42px;height:42px;border:1px solid var(--line);background:#fff;border-radius:10px;flex-direction:column;align-items:center;justify-content:center;gap:5px;box-shadow:0 4px 14px rgba(30,20,10,.1);transition:background .2s ease,transform .15s ease}
+.menuToggle span{display:block;width:20px;height:2px;background:#171717;border-radius:2px;transition:transform .25s ease,opacity .25s ease}
+.menuToggle:active{transform:scale(.94)}
+.menuToggle.open span:nth-child(1){transform:translateY(7px) rotate(45deg)}
+.menuToggle.open span:nth-child(2){opacity:0}
+.menuToggle.open span:nth-child(3){transform:translateY(-7px) rotate(-45deg)}
+.sidebarOverlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:25;opacity:0;transition:opacity .25s ease}
+.sidebarOverlay.show{display:block;opacity:1}
+.nav{padding-top:20px}.nav button{display:block;width:100%;border:0;background:transparent;color:#bbb;text-align:left;padding:13px 14px;border-radius:10px;margin:4px 0;font-size:14px;transition:background .25s ease,color .25s ease,transform .2s ease,padding-left .25s ease}.nav button:hover{background:#292929;color:#fff;padding-left:19px}.nav button.active{background:#292929;color:#fff;border-left:3px solid var(--gold)}.nav button:active{transform:scale(.97)}
+.logout{position:absolute;bottom:24px;left:16px;right:16px;border:1px solid #3a3a3a;background:transparent;color:#ddd;padding:11px;border-radius:9px;transition:background .2s ease,transform .15s ease}.logout:hover{background:#232323}.logout:active{transform:scale(.97)}
+.main{margin-left:250px;width:calc(100% - 250px);padding:28px}.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px;gap:15px;animation:fadeInUp .45s ease both}.top h2{font-size:27px}.top p{color:var(--muted);font-size:13px;margin-top:5px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px}.card,.panel{background:#fff;border:1px solid var(--line);border-radius:15px;box-shadow:0 4px 18px rgba(30,20,10,.04);transition:transform .25s ease,box-shadow .25s ease}.card{padding:20px;animation:fadeInUp .5s ease both}.card:hover,.panel:hover{transform:translateY(-3px);box-shadow:0 10px 26px rgba(30,20,10,.09)}.card:nth-child(1){animation-delay:.05s}.card:nth-child(2){animation-delay:.12s}.card:nth-child(3){animation-delay:.19s}.card:nth-child(4){animation-delay:.26s}.label{color:#777;font-size:12px}.value{font-size:29px;font-weight:700;margin-top:9px;transition:color .2s ease}.value.bump{animation:scaleIn .35s cubic-bezier(.22,1,.36,1)}.trend{font-size:11px;color:var(--green);margin-top:7px}
+.filters{display:flex;flex-wrap:wrap;gap:10px;background:#fff;border:1px solid var(--line);padding:15px;border-radius:14px;margin-bottom:20px;animation:fadeInUp .5s ease both;animation-delay:.08s}.filters label{font-size:11px;color:#777;display:block;margin-bottom:5px}.filters .field{min-width:150px}.filters input,.filters select,.toolbar input,.toolbar select,.form input,.form select,.form textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;outline:0;background:#fff;transition:border-color .2s ease,box-shadow .2s ease}.filters input:focus,.filters select:focus,.toolbar input:focus,.toolbar select:focus,.form input:focus,.form select:focus,.form textarea:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(181,138,74,.15)}.filter-actions{display:flex;align-items:end;gap:8px}.primary{background:#171717;color:#fff;border:0;padding:10px 16px;border-radius:9px;transition:transform .15s ease,background .2s ease,box-shadow .2s ease}.primary:hover{background:#000;box-shadow:0 6px 16px rgba(0,0,0,.18);transform:translateY(-1px)}.primary:active{transform:scale(.96)}.secondary{background:#fff;color:#171717;border:1px solid var(--line);padding:10px 16px;border-radius:9px;transition:transform .15s ease,background .2s ease,border-color .2s ease}.secondary:hover{background:#faf8f6;border-color:#d8cfc4;transform:translateY(-1px)}.secondary:active{transform:scale(.96)}
+.content{display:grid;grid-template-columns:1.5fr 1fr;gap:20px}.panel{padding:20px;animation:fadeInUp .5s ease both;animation-delay:.12s}.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px;gap:10px}.panel h3{font-size:17px}.view{border:0;background:transparent;color:#9a7137;font-size:12px;transition:opacity .2s ease,transform .15s ease}.view:hover{opacity:.7;transform:translateX(2px)}
+table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:#888;font-size:11px;font-weight:500;padding:10px 8px;border-bottom:1px solid var(--line)}td{padding:13px 8px;border-bottom:1px solid #f0ece8}tr:last-child td{border-bottom:0}tbody tr{animation:fadeInUp .35s ease both;transition:background .15s ease}tbody tr:hover{background:#faf8f6}
+.quick{display:grid;grid-template-columns:1fr 1fr;gap:12px}.quick button{border:1px solid var(--line);background:#fff;padding:16px;text-align:left;border-radius:11px;transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease}.quick button:hover{transform:translateY(-3px);box-shadow:0 10px 22px rgba(30,20,10,.08);border-color:#d8cfc4}.quick button:active{transform:translateY(-1px) scale(.98)}.quick strong{display:block;font-size:13px;margin-bottom:5px}.quick span{font-size:11px;color:#888}
+.section{display:none}.section.active{display:block;animation:fadeInUp .4s ease both}.toolbar{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap}.toolbar input{flex:1;min-width:200px}
+.form-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}.form-group label{display:block;font-size:12px;color:#666;margin-bottom:6px}.full{grid-column:1/-1}.form-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
+.customer-actions{display:flex;gap:6px;flex-wrap:wrap}.small-btn{border:1px solid var(--line);background:#fff;padding:7px 9px;border-radius:8px;font-size:11px;transition:transform .15s ease,background .2s ease,box-shadow .2s ease}.small-btn:hover{background:#f6f3f0;transform:translateY(-1px);box-shadow:0 4px 10px rgba(30,20,10,.08)}.small-btn:active{transform:scale(.94)}.wa{color:#376b3b}.danger{color:var(--red)}
+.empty{text-align:center;padding:30px;color:#888;animation:fadeIn .4s ease both}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,0);display:none;align-items:center;justify-content:center;padding:20px;z-index:20;transition:background .25s ease}.modal.show{display:flex;background:rgba(0,0,0,.48)}.modal-box{background:#fff;width:min(620px,100%);border-radius:16px;padding:22px;max-height:90vh;overflow:auto;transform:scale(.94) translateY(10px);opacity:0;transition:transform .25s cubic-bezier(.22,1,.36,1),opacity .25s ease}.modal.show .modal-box{transform:scale(1) translateY(0);opacity:1}.modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}.close{border:0;background:#f2efec;border-radius:50%;width:34px;height:34px;transition:background .2s ease,transform .2s ease}.close:hover{background:#e7e2dc;transform:rotate(90deg)}
+.message-box{background:#faf8f6;border:1px solid var(--line);padding:15px;border-radius:12px;white-space:pre-wrap;line-height:1.6;font-size:13px;margin:12px 0;transition:box-shadow .2s ease}
+.notice{background:#fff8eb;border:1px solid #ead9b9;padding:12px;border-radius:10px;font-size:12px;color:#735a2f;margin-bottom:15px;animation:fadeIn .5s ease both}
+.toast{position:fixed;bottom:24px;right:24px;background:#171717;color:#fff;padding:13px 18px;border-radius:11px;font-size:13px;z-index:60;opacity:0;transform:translateY(12px);transition:opacity .25s ease,transform .25s ease;pointer-events:none;max-width:340px}
+.toast.show{opacity:1;transform:translateY(0)}
+.toast.error{background:var(--red)}
+.loading{display:flex;justify-content:center;padding:30px}
+.loading::after{content:"";width:22px;height:22px;border:3px solid var(--line);border-top-color:var(--gold);border-radius:50%;animation:spin .8s linear infinite}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.001ms!important;animation-delay:0s!important;transition-duration:.001ms!important}html{scroll-behavior:auto}}
+@media(max-width:1000px){.cards{grid-template-columns:repeat(2,1fr)}.content{grid-template-columns:1fr}}
+@media(max-width:700px){
+  .menuToggle{display:flex}
+  .sidebar{width:250px;padding:24px 16px;transform:translateX(-100%);transition:transform .3s ease;animation:none}
+  .sidebar.open{transform:translateX(0)}
+  .brandLogo{max-width:150px}
+  .nav button{text-align:left}
+  .logout{left:16px;right:16px}
+  .main{margin-left:0;width:100%;padding:18px;padding-top:70px}
+  .top h2{font-size:21px}
+  .cards{grid-template-columns:1fr 1fr;gap:10px}
+  .card{padding:14px}
+  .value{font-size:23px}
+  .form-grid{grid-template-columns:1fr}
+  .panel{padding:14px;overflow:auto}
+  table{min-width:700px}
+  .filters .field{min-width:135px;flex:1}
+  .content{gap:12px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+<button class="menuToggle" id="menuToggle" onclick="toggleSidebar()" aria-label="Menu">
+  <span></span><span></span><span></span>
+</button>
+<div class="sidebarOverlay" id="sidebarOverlay" onclick="closeSidebar()"></div>
+<aside class="sidebar" id="sidebar">
+  <div class="brand"><img src="assets/cl1.jpg" alt="EQUALS UNISEX SALON" class="brandLogo" onerror="this.replaceWith(Object.assign(document.createElement('div'),{textContent:'EQUALS',style:'color:#fff;font-weight:bold;letter-spacing:3px;font-size:20px;padding:14px 22px;background:#000;border-radius:12px'}))"></div>
+  <nav class="nav">
+    <button class="active" onclick="show('dashboard',this);closeSidebar()">&#8962; <span>Dashboard</span></button>
+    <button onclick="show('allCustomers',this);closeSidebar()">&#9823; <span>All Customers</span></button>
+    <button onclick="show('addCustomer',this);closeSidebar()">&#65291; <span>Add Customer</span></button>
+    <button onclick="show('customerManage',this);closeSidebar()">&#9673; <span>Customer Manage</span></button>
+  </nav>
+  <button class="logout" onclick="logout()">&crarr; <span>Logout</span></button>
+</aside>
+
+<main class="main">
+
+<section id="dashboard" class="section active">
+  <div class="top">
+    <div><h2>Dashboard</h2><p>Visits and earnings overview.</p></div>
+  </div>
+
+  <div class="filters">
+    <div class="field"><label>DATE FILTER</label><select id="dateFilter" onchange="renderDashboard()">
+      <option value="today">Today</option><option value="7">Last 7 Days</option><option value="30">Last 30 Days</option><option value="180">Last 6 Months</option><option value="365">Last 1 Year</option><option value="all" selected>All Time</option>
+    </select></div>
+    <div class="field"><label>SERVICE FILTER</label><select id="serviceFilter" onchange="renderDashboard()">
+      <option value="all">All</option>
+    </select></div>
+    <div class="filter-actions"><button class="secondary" onclick="resetFilters()">Reset</button></div>
+  </div>
+
+  <div class="cards">
+    <div class="card"><div class="label">VISITS</div><div class="value" id="dashVisits">&ndash;</div><div class="trend">Selected period</div></div>
+    <div class="card"><div class="label">TOTAL EARNED</div><div class="value" id="dashEarned">&ndash;</div><div class="trend">Selected period</div></div>
+    <div class="card"><div class="label">CUSTOMERS</div><div class="value" id="dashCustomers">&ndash;</div><div class="trend">All registered</div></div>
+    <div class="card"><div class="label">SERVICES</div><div class="value" id="dashServices">&ndash;</div><div class="trend">Active services</div></div>
+  </div>
+
+  <div class="content">
+    <div class="panel">
+      <div class="panel-head"><h3>Recent visits in selected period</h3><button class="view" onclick="show('allCustomers',document.querySelectorAll('.nav button')[1])">View customers &rarr;</button></div>
+      <div id="dashboardTable"><div class="loading"></div></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h3>Quick Actions</h3></div>
+      <div class="quick">
+        <button onclick="show('addCustomer',document.querySelectorAll('.nav button')[2])"><strong>&#65291; Add Customer</strong><span>Add customer and log a visit</span></button>
+        <button onclick="show('allCustomers',document.querySelectorAll('.nav button')[1])"><strong>&#9823; All Customers</strong><span>View complete customer details</span></button>
+        <button onclick="show('customerManage',document.querySelectorAll('.nav button')[3])"><strong>&#9673; Customer Manage</strong><span>WhatsApp offers &amp; messages</span></button>
+        <button onclick="loadAll();toast('Data refreshed')"><strong>&#10227; Refresh</strong><span>Pull latest data from server</span></button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="allCustomers" class="section">
+  <div class="top"><div><h2>All Customers</h2><p>All customer details and service history.</p></div><button class="primary" onclick="show('addCustomer',document.querySelectorAll('.nav button')[2])">+ Add Customer</button></div>
+  <div class="panel">
+    <div class="toolbar"><input id="customerSearch" placeholder="Search name or WhatsApp number..." oninput="debounceCustomers()"><button class="secondary" onclick="document.getElementById('customerSearch').value='';loadCustomers()">Clear</button></div>
+    <div id="allCustomersTable"><div class="loading"></div></div>
+  </div>
+</section>
+
+<section id="addCustomer" class="section">
+  <div class="top"><div><h2 id="addTitle">Add Customer</h2><p>Add customer details and log the service taken.</p></div></div>
+  <div class="panel form">
+    <div class="notice">If the WhatsApp number already exists, the customer is updated and the visit is added to their history instead of creating a duplicate.</div>
+    <div class="form-grid">
+      <div class="form-group"><label>WhatsApp Number *</label><input id="fWhatsapp" placeholder="+911234567890 or 10-digit"></div>
+      <div class="form-group"><label>Customer Name *</label><input id="fName" placeholder="Customer name"></div>
+      <div class="form-group"><label>Date of Birth (for birthday wishes)</label><input id="fDob" type="date"></div>
+      <div class="form-group"><label>Gender</label><select id="fGender"><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select></div>
+      <div class="form-group"><label>Service</label><select id="fService"></select></div>
+      <div class="form-group"><label>Price (&#8377;)</label><input id="fPrice" type="number" min="0" placeholder="0"></div>
+      <div class="form-group"><label>Visit Date</label><input id="fDate" type="date"></div>
+      <div class="form-group"><label>&nbsp;</label><button class="secondary" type="button" onclick="addNewService()">+ Create New Service</button></div>
+      <div class="form-group full"><label>Notes</label><textarea id="fNotes" rows="3" placeholder="Optional notes"></textarea></div>
+    </div>
+    <div class="form-actions"><button class="secondary" onclick="clearCustomerForm()">Clear</button><button class="primary" id="saveBtn" onclick="saveCustomer()">Save Customer / Visit</button></div>
+  </div>
+</section>
+
+<section id="customerManage" class="section">
+  <div class="top"><div><h2>Customer Manage</h2><p>Send WhatsApp offers, discounts and customer messages.</p></div></div>
+  <div class="panel">
+    <div class="notice">Select customers and click Send to open WhatsApp with a personalized offer message.</div>
+    <div class="toolbar">
+      <input id="manageSearch" placeholder="Search customer..." oninput="debounceManage()">
+      <select id="manageAudience" onchange="loadManage()">
+        <option value="all">All Customers</option>
+        <option value="30">No visit in 30+ days</option>
+        <option value="60">No visit in 60+ days</option>
+        <option value="90">No visit in 90+ days</option>
+      </select>
+    </div>
+    <div class="panel" style="box-shadow:none;padding:0;border:0">
+      <div class="panel-head"><h3>WhatsApp Message</h3><button class="secondary" onclick="openBulkMessage()">Create Offer</button></div>
+      <div id="manageMessage" class="message-box">Hello {name} &#128075;
+
+We have a special offer for you at EQUALS UNISEX SALON.
+Get {offer} on your next visit.
+
+Contact us to book your appointment. &#10024;</div>
+    </div>
+    <div id="manageTable"><div class="loading"></div></div>
+  </div>
+</section>
+
+</main>
+</div>
+
+<div id="messageModal" class="modal">
+  <div class="modal-box">
+    <div class="modal-head"><h3>Create WhatsApp Offer</h3><button class="close" onclick="closeModal('messageModal')">&times;</button></div>
+    <div class="form-grid form">
+      <div class="form-group"><label>Offer / Discount</label><input id="offerText" value="20% OFF"></div>
+      <div class="form-group"><label>Valid Till</label><input id="offerDate" type="date"></div>
+      <div class="form-group full"><label>Message</label><textarea id="offerMessage" rows="6">Hello {name} &#128075;
+
+We have a special offer for you at EQUALS UNISEX SALON.
+Get {offer} on your next visit.
+Offer valid till {date}.
+
+Contact us to book your appointment. &#10024;</textarea></div>
+    </div>
+    <div class="form-actions"><button class="secondary" onclick="closeModal('messageModal')">Cancel</button><button class="primary" onclick="saveOfferMessage()">Use Message</button></div>
+  </div>
+</div>
+
+<div id="historyModal" class="modal">
+  <div class="modal-box">
+    <div class="modal-head"><h3 id="historyTitle">Visit History</h3><button class="close" onclick="closeModal('historyModal')">&times;</button></div>
+    <div id="historyBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="config.js"></script>
+<script>
+const TOKEN_KEY='equals_token';
+const token=localStorage.getItem(TOKEN_KEY);
+if(!token)location.replace('index.html');
+
+let allVisits=[];
+let allUsers=[];
+let allServices=[];
+let summary={};
+let editingUserId=null;
+let custTimer=null,manageTimer=null;
+
+/* ---------- API helper ---------- */
+async function api(path,options={}){
+  const res=await fetch(API_BASE+'/api'+path,{
+    ...options,
+    headers:{
+      'Content-Type':'application/json',
+      ...(token?{Authorization:'Bearer '+token}:{}),
+      ...(options.headers||{})
+    }
+  });
+  if(res.status===401){localStorage.removeItem(TOKEN_KEY);location.replace('index.html');throw new Error('Session expired')}
+  if(res.status===204)return null;
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok)throw new Error(data.error||('Request failed ('+res.status+')'));
+  return data;
+}
+
+/* ---------- utils ---------- */
+function todayISO(){return new Date().toISOString().slice(0,10)}
+function money(n){return '\u20B9'+Number(n||0).toLocaleString('en-IN')}
+function esc(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]))}
+function fmtDate(d){return d?new Date(d).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}):'-'}
+function daysSince(date){return date?Math.floor((Date.now()-new Date(date))/86400000):null}
+function normPhone(v){
+  const digits=String(v).replace(/\D/g,'');
+  if(digits.startsWith('91')&&digits.length>=12)return '+'+digits;
+  if(digits.length===10)return '+91'+digits;
+  return digits?'+'+digits:'';
+}
+function toast(msg,isError){
+  const t=document.getElementById('toast');
+  t.textContent=msg;
+  t.classList.toggle('error',!!isError);
+  t.classList.add('show');
+  clearTimeout(t._h);
+  t._h=setTimeout(()=>t.classList.remove('show'),3200);
+}
+function debounce(fn,timer,set){clearTimeout(window[timer]);window[timer]=setTimeout(fn,400)}
+function debounceCustomers(){debounce(loadCustomers,'custTimer')}
+function debounceManage(){debounce(loadManage,'manageTimer')}
+
+/* ---------- navigation ---------- */
+function show(id,btn){
+  document.querySelectorAll('.section').forEach(x=>x.classList.remove('active'));
+  const target=document.getElementById(id);
+  target.classList.remove('active');
+  void target.offsetWidth;
+  target.classList.add('active');
+  document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('active'));
+  if(btn)btn.classList.add('active');
+  if(id==='dashboard')renderDashboard();
+  if(id==='allCustomers')loadCustomers();
+  if(id==='customerManage')loadManage();
+  if(id==='addCustomer')populateServiceSelect();
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+function logout(){localStorage.removeItem(TOKEN_KEY);location.replace('index.html')}
+function toggleSidebar(){
+  document.getElementById('sidebar').classList.toggle('open');
+  document.getElementById('sidebarOverlay').classList.toggle('show');
+  document.getElementById('menuToggle').classList.toggle('open');
+}
+function closeSidebar(){
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('sidebarOverlay').classList.remove('show');
+  document.getElementById('menuToggle').classList.remove('open');
+}
+
+/* ---------- data loading ---------- */
+async function loadAll(){
+  await Promise.all([loadSummary(),loadVisits(),loadServices()]);
+  renderDashboard();
+}
+async function loadSummary(){try{summary=await api('/summary')}catch(e){toast(e.message,true)}}
+async function loadVisits(){
+  try{allVisits=await api('/visits?limit=500')}
+  catch(e){toast(e.message,true)}
+}
+async function loadServices(){
+  try{
+    allServices=await api('/services');
+    populateServiceSelect();
+    populateServiceFilter();
+  }catch(e){toast(e.message,true)}
+}
+async function loadCustomers(){
+  const q=(document.getElementById('customerSearch').value||'').trim();
+  const box=document.getElementById('allCustomersTable');
+  box.innerHTML='<div class="loading"></div>';
+  try{
+    allUsers=await api('/users'+(q?'?search='+encodeURIComponent(q):''));
+    renderAllCustomers();
+  }catch(e){box.innerHTML='<div class="empty">'+esc(e.message)+'</div>'}
+}
+async function loadManage(){
+  const q=(document.getElementById('manageSearch').value||'').trim();
+  const aud=document.getElementById('manageAudience').value;
+  const box=document.getElementById('manageTable');
+  box.innerHTML='<div class="loading"></div>';
+  const params=new URLSearchParams();
+  if(q)params.set('search',q);
+  if(aud!=='all')params.set('inactiveDays',aud);
+  try{
+    allUsers=await api('/users?'+params.toString());
+    renderManage();
+  }catch(e){box.innerHTML='<div class="empty">'+esc(e.message)+'</div>'}
+}
+
+/* ---------- dashboard ---------- */
+function inDateRange(iso,filter){
+  if(filter==='all')return true;
+  const d=new Date(iso);
+  const now=new Date();
+  if(filter==='today'){return iso.slice(0,10)===todayISO()}
+  const days=Number(filter);
+  const start=new Date();start.setHours(0,0,0,0);start.setDate(start.getDate()-days+1);
+  return d>=start&&d<=now;
+}
+function populateServiceFilter(){
+  const sel=document.getElementById('serviceFilter');
+  const cur=sel.value||'all';
+  sel.innerHTML='<option value="all">All</option>'+allServices.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+  sel.value=cur;
+  if(sel.value!==cur)sel.value='all';
+}
+function renderDashboard(){
+  const filter=document.getElementById('dateFilter').value;
+  const svc=document.getElementById('serviceFilter').value;
+  const visits=allVisits.filter(v=>inDateRange(v.visitedAt,filter)&&(svc==='all'||v.serviceId===svc));
+  bumpValue('dashVisits',visits.length);
+  bumpValue('dashEarned',money(visits.reduce((s,v)=>s+Number(v.price||0),0)));
+  bumpValue('dashCustomers',summary.users??'-');
+  bumpValue('dashServices',summary.services??'-');
+  const box=document.getElementById('dashboardTable');
+  if(!visits.length){box.innerHTML='<div class="empty">No visits found for the selected filters.</div>';return}
+  box.innerHTML=`<table><thead><tr><th>CUSTOMER</th><th>SERVICE</th><th>DATE</th><th>PRICE</th></tr></thead><tbody>${visits.slice(0,20).map(v=>`<tr><td>${esc(v.user?.name)}</td><td>${esc(v.service?.name||'-')}</td><td>${fmtDate(v.visitedAt)}</td><td>${money(v.price)}</td></tr>`).join('')}</tbody></table>`;
+}
+function bumpValue(id,text){
+  const el=document.getElementById(id);
+  el.textContent=text;
+  el.classList.remove('bump');
+  void el.offsetWidth;
+  el.classList.add('bump');
+}
+function resetFilters(){document.getElementById('dateFilter').value='all';document.getElementById('serviceFilter').value='all';renderDashboard()}
+
+/* ---------- all customers ---------- */
+function renderAllCustomers(){
+  const box=document.getElementById('allCustomersTable');
+  if(!allUsers.length){box.innerHTML='<div class="empty">No customers found.</div>';return}
+  box.innerHTML=`<table><thead><tr><th>NAME</th><th>WHATSAPP</th><th>GENDER</th><th>DOB</th><th>LAST SERVICE</th><th>LAST VISIT</th><th>TOTAL VISITS</th><th>ACTION</th></tr></thead><tbody>${allUsers.map(c=>{
+    const last=(c.visits||[])[0];
+    return `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.wpNo)}</td><td>${esc(c.gender||'-')}</td><td>${c.dob?fmtDate(c.dob):'-'}</td><td>${esc(last?.service?.name||'-')}</td><td>${last?fmtDate(last.visitedAt):'Never'}</td><td>${c._count?.visits??0}</td><td><div class="customer-actions"><button class="small-btn" onclick="editCustomer('${c.id}')">Edit</button><button class="small-btn" onclick="viewHistory('${c.id}')">History</button><button class="small-btn wa" onclick="sendWhatsApp('${c.id}')">WhatsApp</button><button class="small-btn danger" onclick="deleteCustomer('${c.id}')">Delete</button></div></td></tr>`;
+  }).join('')}</tbody></table>`;
+}
+function findUser(id){return allUsers.find(x=>x.id===id)}
+function editCustomer(id){
+  const c=findUser(id);if(!c)return;
+  editingUserId=id;
+  document.getElementById('addTitle').textContent='Edit Customer: '+c.name;
+  show('addCustomer',document.querySelectorAll('.nav button')[2]);
+  document.getElementById('fWhatsapp').value=c.wpNo;
+  document.getElementById('fName').value=c.name;
+  document.getElementById('fDob').value=c.dob?c.dob.slice(0,10):'';
+  document.getElementById('fGender').value=c.gender||'';
+}
+async function viewHistory(id){
+  const c=findUser(id);
+  document.getElementById('historyTitle').textContent='Visit History — '+(c?c.name:'');
+  const body=document.getElementById('historyBody');
+  body.innerHTML='<div class="loading"></div>';
+  document.getElementById('historyModal').classList.add('show');
+  try{
+    const full=await api('/users/'+id);
+    if(!full.visits.length){body.innerHTML='<div class="empty">No visits logged yet.</div>';return}
+    body.innerHTML=`<table><thead><tr><th>DATE</th><th>SERVICE</th><th>PRICE</th><th>NOTES</th></tr></thead><tbody>${full.visits.map(v=>`<tr><td>${fmtDate(v.visitedAt)}</td><td>${esc(v.service?.name||'-')}</td><td>${money(v.price)}</td><td>${esc(v.notes||'-')}</td></tr>`).join('')}</tbody></table>`;
+  }catch(e){body.innerHTML='<div class="empty">'+esc(e.message)+'</div>'}
+}
+async function deleteCustomer(id){
+  const c=findUser(id);
+  if(!confirm('Delete '+c.name+' and all their visit history?'))return;
+  try{
+    await api('/users/'+id,{method:'DELETE'});
+    toast('Customer deleted');
+    loadCustomers();loadAll();
+  }catch(e){toast(e.message,true)}
+}
+
+/* ---------- add / save customer ---------- */
+function populateServiceSelect(){
+  const sel=document.getElementById('fService');
+  const cur=sel.value;
+  sel.innerHTML='<option value="">— No service (visit only) —</option>'+allServices.filter(s=>s.active).map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+  if(cur)sel.value=cur;
+}
+async function addNewService(){
+  const name=prompt('New service name (e.g. Hair Cut):');
+  if(!name||!name.trim())return;
+  try{
+    const s=await api('/services',{method:'POST',body:JSON.stringify({name:name.trim()})});
+    toast('Service created: '+s.name);
+    await loadServices();
+    document.getElementById('fService').value=s.id;
+  }catch(e){toast(e.message,true)}
+}
+function clearCustomerForm(){
+  editingUserId=null;
+  document.getElementById('addTitle').textContent='Add Customer';
+  ['fWhatsapp','fName','fPrice','fNotes','fDob'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('fGender').value='';
+  document.getElementById('fService').value='';
+  document.getElementById('fDate').value=todayISO();
+}
+async function saveCustomer(){
+  const wpNo=normPhone(document.getElementById('fWhatsapp').value);
+  const name=document.getElementById('fName').value.trim();
+  const dob=document.getElementById('fDob').value;
+  const gender=document.getElementById('fGender').value;
+  const serviceId=document.getElementById('fService').value;
+  const priceRaw=document.getElementById('fPrice').value;
+  const date=document.getElementById('fDate').value||todayISO();
+  const notes=document.getElementById('fNotes').value.trim();
+
+  if(!wpNo||!name){toast('WhatsApp number and name are required.',true);return}
+  const btn=document.getElementById('saveBtn');
+  btn.disabled=true;btn.textContent='Saving...';
+  try{
+    let user=null;
+    if(editingUserId){
+      user=await api('/users/'+editingUserId,{method:'PATCH',body:JSON.stringify({name,wpNo,gender:gender||null,...(dob?{dob}:{})})});
+    }else{
+      const existing=(await api('/users?search='+encodeURIComponent(wpNo))).find(u=>u.wpNo===wpNo);
+      if(existing){
+        user=await api('/users/'+existing.id,{method:'PATCH',body:JSON.stringify({name,gender:gender||null,...(dob?{dob}:{})})});
+      }else{
+        user=await api('/users',{method:'POST',body:JSON.stringify({name,wpNo,gender:gender||undefined,...(dob?{dob}:{})})});
+      }
+    }
+    if(serviceId||priceRaw!==''||notes){
+      await api('/visits',{method:'POST',body:JSON.stringify({
+        userId:user.id,
+        ...(serviceId?{serviceId}:{}),
+        ...(priceRaw!==''?{price:Math.round(Number(priceRaw))}:{}),
+        ...(notes?{notes}:{}),
+        visitedAt:new Date(date+'T12:00:00').toISOString()
+      })});
+    }
+    toast(editingUserId?'Customer updated.':'Customer saved successfully.');
+    clearCustomerForm();
+    await loadAll();
+    show('allCustomers',document.querySelectorAll('.nav button')[1]);
+  }catch(e){toast(e.message,true)}
+  finally{btn.disabled=false;btn.textContent='Save Customer / Visit'}
+}
+
+/* ---------- customer manage / whatsapp ---------- */
+function renderManage(){
+  const box=document.getElementById('manageTable');
+  if(!allUsers.length){box.innerHTML='<div class="empty">No customers match this audience.</div>';return}
+  box.innerHTML=`<table><thead><tr><th>CUSTOMER</th><th>WHATSAPP</th><th>LAST VISIT</th><th>DAYS SINCE</th><th>ACTION</th></tr></thead><tbody>${allUsers.map(c=>{
+    const last=(c.visits||[])[0];
+    const ds=last?daysSince(last.visitedAt):'Never';
+    return `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.wpNo)}</td><td>${last?fmtDate(last.visitedAt):'Never'}</td><td>${typeof ds==='number'?ds:'-'}</td><td><button class="small-btn wa" onclick="sendWhatsApp('${c.id}')">Send WhatsApp</button></td></tr>`;
+  }).join('')}</tbody></table>`;
+}
+function currentUser(id){return findUser(id)||allUsers.find(x=>x.id===id)}
+function renderMessage(name){
+  const tpl=document.getElementById('manageMessage').textContent;
+  return tpl.replaceAll('{name}',name).replaceAll('{offer}','20% OFF').replaceAll('{date}','this month');
+}
+function sendWhatsApp(id){
+  const c=currentUser(id);if(!c)return;
+  const digits=c.wpNo.replace(/\D/g,'').replace(/^\+?91/,'');
+  if(!digits){alert('No WhatsApp number available.');return}
+  window.open('https://wa.me/'+(digits.length===10?'91':'')+digits+'?text='+encodeURIComponent(renderMessage(c.name)),'_blank');
+}
+function openBulkMessage(){document.getElementById('messageModal').classList.add('show');document.getElementById('offerDate').value=todayISO()}
+function closeModal(id){document.getElementById(id).classList.remove('show')}
+function saveOfferMessage(){
+  let msg=document.getElementById('offerMessage').value;
+  msg=msg.replaceAll('{offer}',document.getElementById('offerText').value).replaceAll('{date}',document.getElementById('offerDate').value||'this month');
+  document.getElementById('manageMessage').textContent=msg;
+  closeModal('messageModal');
+  toast('Message template updated');
+}
+
+document.getElementById('fDate').value=todayISO();
+loadAll();
+</script>
+</body>
+</html>
