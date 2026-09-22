@@ -17,7 +17,7 @@ async function getSummary(req, res, next) {
     });
   } catch (err) {
     console.error('SUMMARY ERROR:', err);
-    return res.status(500).json({ error: 'Summary failed', detail: err.message, code: err.code });
+    return next(err);
   }
 }
 
