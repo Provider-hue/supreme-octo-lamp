@@ -146,7 +146,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
       <div class="form-group"><label>Gender</label><select id="fGender"><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select></div>
       <div class="form-group"><label>Service Category</label><select id="fCategory" onchange="onCategoryChange()"><option value="">Select category</option></select></div>
       <div class="form-group" id="fServiceGroup"><label>Service</label><select id="fService"></select></div>
-      <div class="form-group" id="fCustomServiceGroup" style="display:none"><label>Custom Service Name *</label><input id="fCustomService" placeholder="e.g. Bridal Makeup"></div>
+      <div class="form-group full" id="fCustomServiceGroup" style="display:none"><label>Custom Service Name *</label><textarea id="fCustomService" rows="2" placeholder="e.g. Bridal Makeup, Face Pack with Massage..."></textarea></div>
       <div class="form-group"><label>Price (&#8377;)</label><input id="fPrice" type="number" min="0" placeholder="0"></div>
       <div class="form-group"><label>Visit Date</label><input id="fDate" type="date"></div>
       <div class="form-group"><label>&nbsp;</label><button class="secondary" type="button" onclick="addNewService()">+ Create New Service</button></div>
