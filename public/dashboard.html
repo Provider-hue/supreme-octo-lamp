@@ -346,14 +346,15 @@ function inDateRange(iso,filter){
 function populateServiceFilter(){
   const sel=document.getElementById('serviceFilter');
   const cur=sel.value||'all';
-  sel.innerHTML='<option value="all">All</option>'+allServices.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+  const cats=['Face And Hair','Mehendi','Nails'];
+  sel.innerHTML='<option value="all">All</option>'+cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
   sel.value=cur;
   if(sel.value!==cur)sel.value='all';
 }
 function renderDashboard(){
   const filter=document.getElementById('dateFilter').value;
-  const svc=document.getElementById('serviceFilter').value;
-  const visits=allVisits.filter(v=>inDateRange(v.visitedAt,filter)&&(svc==='all'||v.serviceId===svc));
+  const svcCat=document.getElementById('serviceFilter').value;
+  const visits=allVisits.filter(v=>inDateRange(v.visitedAt,filter)&&(svcCat==='all'||v.service?.category===svcCat));
   bumpValue('dashVisits',visits.length);
   bumpValue('dashEarned',money(visits.reduce((s,v)=>s+Number(v.price||0),0)));
   bumpValue('dashCustomers',summary.users??'-');
