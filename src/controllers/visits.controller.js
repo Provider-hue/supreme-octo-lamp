@@ -62,7 +62,10 @@ async function createVisit(req, res, next) {
       serviceName = svc?.name || null;
     }
     const visitCount = await prisma.visit.count({ where: { userId: parsed.userId } });
-    sendThankYou(user, serviceName, visitCount).catch((e) => console.error('Thank-you send failed', e?.message || e));
+    const { getStatus } = require('../services/whatsapp.service');
+    if (getStatus().status === 'connected') {
+      sendThankYou(user, serviceName, visitCount).catch((e) => console.error('Thank-you send failed', e?.message || e));
+    }
 
     return res.status(201).json(visit);
   } catch (err) {
