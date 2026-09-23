@@ -82,6 +82,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
     <button onclick="show('allCustomers',this);closeSidebar()">&#9823; <span>All Customers</span></button>
     <button onclick="show('addCustomer',this);closeSidebar()">&#65291; <span>Add Customer</span></button>
     <button onclick="show('customerManage',this);closeSidebar()">&#9673; <span>Customer Manage</span></button>
+    <button onclick="window.open('/whatsapp.html','_blank');closeSidebar()">&#128172; <span>WhatsApp Bot</span></button>
   </nav>
   <button class="logout" onclick="logout()">&crarr; <span>Logout</span></button>
 </aside>
@@ -538,11 +539,14 @@ function renderMessage(name){
   const tpl=document.getElementById('manageMessage').textContent;
   return tpl.replaceAll('{name}',name).replaceAll('{offer}','20% OFF').replaceAll('{date}','this month');
 }
-function sendWhatsApp(id){
+async function sendWhatsApp(id){
   const c=currentUser(id);if(!c)return;
-  const digits=c.wpNo.replace(/\D/g,'').replace(/^\+?91/,'');
-  if(!digits){alert('No WhatsApp number available.');return}
-  window.open('https://wa.me/'+(digits.length===10?'91':'')+digits+'?text='+encodeURIComponent(renderMessage(c.name)),'_blank');
+  const text=renderMessage(c.name);
+  try{
+    const r=await api('/admin/send-wp-message',{method:'POST',body:JSON.stringify({userIds:[id],text})});
+    if(r.failed>0)toast('Send failed — is the bot connected? Open /whatsapp',true);
+    else toast('WhatsApp sent to '+c.name,true);
+  }catch(e){toast(e.message,true)}
 }
 function openBulkMessage(){document.getElementById('messageModal').classList.add('show');document.getElementById('offerDate').value=todayISO()}
 function closeModal(id){document.getElementById(id).classList.remove('show')}

@@ -1,12 +1,15 @@
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
-const { sendTemplateMessage } = require('../services/whatsapp.service');
+const { sendTemplateMessage, sendMessage: sendRaw } = require('../services/whatsapp.service');
 
-const sendSchema = z.object({
-  userIds: z.array(z.string().min(1)).min(1, 'userIds must contain at least one id'),
-  templateName: z.string().min(1),
-  params: z.array(z.union([z.string(), z.number()])).optional().default([]),
-});
+const sendSchema = z
+  .object({
+    userIds: z.array(z.string().min(1)).min(1, 'userIds must contain at least one id'),
+    templateName: z.string().min(1).optional(),
+    text: z.string().min(1).max(4000).optional(),
+    params: z.array(z.union([z.string(), z.number()])).optional().default([]),
+  })
+  .refine((d) => d.templateName || d.text, 'templateName or text is required');
 
 async function sendMessage(req, res, next) {
   try {
@@ -16,9 +19,13 @@ async function sendMessage(req, res, next) {
     if (users.length === 0) return res.status(400).json({ error: 'No matching users' });
 
     const results = await Promise.all(
-      users.map((u) =>
-        sendTemplateMessage(u.wpNo, parsed.templateName, parsed.params, 'MANUAL', u.id)
-      )
+      users.map((u) => {
+        if (parsed.text) {
+          const personalized = parsed.text.split('{name}').join(u.name);
+          return sendRaw(u.wpNo, personalized, 'MANUAL', u.id, 'custom_offer');
+        }
+        return sendTemplateMessage(u.wpNo, parsed.templateName, parsed.params, 'MANUAL', u.id);
+      })
     );
 
     const sent = results.filter((r) => r.status === 'SENT').length;

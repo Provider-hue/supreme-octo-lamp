@@ -10,6 +10,7 @@ const visitsRoutes = require('./routes/visits.routes');
 const adminMessagesRoutes = require('./routes/admin-messages.routes');
 const summaryRoutes = require('./routes/summary.routes');
 const jobsRoutes = require('./routes/jobs.routes');
+const whatsappRoutes = require('./routes/whatsapp.routes');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
@@ -37,6 +38,7 @@ app.use('/api/services', servicesRoutes);
 app.use('/api/reviews', reviewsRoutes);
 app.use('/api/visits', visitsRoutes);
 app.use('/api/jobs', jobsRoutes);
+app.use('/api/whatsapp', whatsappRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

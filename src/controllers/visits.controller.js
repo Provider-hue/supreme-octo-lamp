@@ -1,5 +1,6 @@
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
+const { sendThankYou } = require('../services/whatsapp.service');
 
 const createVisitSchema = z.object({
   userId: z.string().min(1),
@@ -54,6 +55,14 @@ async function createVisit(req, res, next) {
       where: { id: parsed.userId },
       data: { lastVisitAt: visitedAt, reengagementSent: false },
     });
+
+    let serviceName = null;
+    if (parsed.serviceId) {
+      const svc = await prisma.service.findUnique({ where: { id: parsed.serviceId }, select: { name: true } });
+      serviceName = svc?.name || null;
+    }
+    const visitCount = await prisma.visit.count({ where: { userId: parsed.userId } });
+    sendThankYou(user, serviceName, visitCount).catch((e) => console.error('Thank-you send failed', e?.message || e));
 
     return res.status(201).json(visit);
   } catch (err) {

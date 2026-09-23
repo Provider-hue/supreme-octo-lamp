@@ -65,6 +65,7 @@ enum MessageTrigger {
   MANUAL
   BIRTHDAY_AUTO
   REENGAGEMENT_AUTO
+  THANK_YOU_AUTO
 }
 
 enum MessageStatus {

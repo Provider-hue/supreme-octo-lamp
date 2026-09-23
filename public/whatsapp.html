@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WhatsApp Bot — Equals Unisex Salon</title>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0;font-family:Segoe UI,system-ui,sans-serif}
+    body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#0f172a,#1e293b);color:#e2e8f0;padding:24px}
+    .card{background:#1e293b;border:1px solid #334155;border-radius:16px;padding:32px;max-width:420px;width:100%;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.4)}
+    h1{font-size:1.3rem;margin-bottom:6px;color:#f8fafc}
+    p.sub{color:#94a3b8;font-size:.9rem;margin-bottom:24px}
+    .status{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;font-size:.85rem;font-weight:600;margin-bottom:20px}
+    .dot{width:8px;height:8px;border-radius:50%}
+    .st-disconnected{background:#7f1d1d;color:#fecaca}.st-disconnected .dot{background:#f87171}
+    .st-connecting,.st-qr{background:#78350f;color:#fde68a}.st-connecting .dot,.st-qr .dot{background:#fbbf24;animation:pulse 1s infinite}
+    .st-connected{background:#14532d;color:#bbf7d0}.st-connected .dot{background:#4ade80}
+    @keyframes pulse{50%{opacity:.3}}
+    #qrBox{display:none;background:#fff;padding:16px;border-radius:12px;margin:0 auto 16px;width:260px;height:260px}
+    #qrBox img{width:100%;height:100%;display:block}
+    .steps{background:#0f172a;border:1px solid #334155;border-radius:10px;padding:14px;text-align:left;font-size:.85rem;color:#94a3b8;line-height:1.7;margin-bottom:16px}
+    .steps b{color:#e2e8f0}
+    .btn{display:inline-block;border:0;border-radius:8px;padding:12px 22px;font-size:.95rem;font-weight:600;cursor:pointer;margin:4px;transition:.15s}
+    .btn-primary{background:#22c55e;color:#052e16}.btn-primary:hover{background:#16a34a}
+    .btn-secondary{background:#334155;color:#e2e8f0}.btn-secondary:hover{background:#475569}
+    .btn:disabled{opacity:.5;cursor:not-allowed}
+    .msg{margin-top:14px;font-size:.88rem;min-height:1.2em}
+    .msg.ok{color:#4ade80}.msg.err{color:#f87171}
+    .hint{margin-top:18px;font-size:.78rem;color:#64748b}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>WhatsApp Bot</h1>
+    <p class="sub">Equals Unisex Salon — pair your salon number</p>
+    <div class="status st-disconnected" id="statusBadge"><span class="dot"></span><span id="statusText">Disconnected</span></div>
+
+    <div id="qrBox"><img id="qrImg" alt="QR Code"></div>
+
+    <div class="steps">
+      <b>How to connect:</b><br>
+      1. Open WhatsApp on your <b>salon phone</b><br>
+      2. Go to <b>Settings → Linked Devices</b><br>
+      3. Tap <b>Link a Device</b><br>
+      4. Scan the QR code above
+    </div>
+
+    <div>
+      <button class="btn btn-primary" id="connectBtn" onclick="doConnect()">Connect / Show QR</button>
+      <button class="btn btn-secondary" id="refreshBtn" onclick="poll(true)">Refresh Status</button>
+      <button class="btn btn-secondary" id="logoutBtn" onclick="doLogout()">Logout</button>
+    </div>
+    <div class="msg" id="msg"></div>
+    <p class="hint">Keep the salon phone online occasionally so the session stays alive.</p>
+  </div>
+
+  <script src="config.js"></script>
+  <script>
+  const TOKEN_KEY='equals_token';
+  const token=localStorage.getItem(TOKEN_KEY);
+  if(!token)location.replace('index.html');
+
+  let timer=null;
+
+  function setBadge(s){
+    const b=document.getElementById('statusBadge');
+    const t=document.getElementById('statusText');
+    b.className='status st-'+s;
+    t.textContent=s.charAt(0).toUpperCase()+s.slice(1);
+    document.getElementById('qrBox').style.display=(s==='qr')?'block':'none';
+  }
+
+  function msg(text,ok){
+    const el=document.getElementById('msg');
+    el.textContent=text||'';
+    el.className='msg '+(ok?'ok':'err');
+  }
+
+  async function api(path,opts={}){
+    const res=await fetch(API_BASE+'/api'+path,{
+      ...opts,
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...(opts.headers||{})}
+    });
+    if(!res.ok){
+      let e='Request failed';
+      try{const j=await res.json();e=j.error||e}catch(_){}
+      throw new Error(e);
+    }
+    if(res.status===204)return null;
+    return res.json();
+  }
+
+  async function poll(force){
+    try{
+      const s=await api('/whatsapp/status');
+      setBadge(s.status);
+      if(s.status==='qr'){
+        try{
+          const q=await api('/whatsapp/qr');
+          document.getElementById('qrImg').src=q.qr;
+          msg('Scan the QR with your salon phone',true);
+        }catch(_){msg('Generating QR...',true)}
+      }else if(s.status==='connected'){
+        msg('Connected! Bot is ready to send messages.',true);
+        if(timer){clearInterval(timer);timer=null}
+      }else if(force){
+        msg('Status: '+s.status,false);
+      }
+    }catch(e){
+      if(force)msg(e.message,false);
+    }
+  }
+
+  async function doConnect(){
+    const btn=document.getElementById('connectBtn');
+    btn.disabled=true;msg('Connecting...',true);
+    try{
+      await api('/whatsapp/connect',{method:'POST'});
+      msg('Waiting for QR / connection...',true);
+      if(timer)clearInterval(timer);
+      timer=setInterval(()=>poll(false),2000);
+      poll(true);
+    }catch(e){
+      msg(e.message,false);
+    }finally{
+      btn.disabled=false;
+    }
+  }
+
+  async function doLogout(){
+    if(!confirm('Disconnect WhatsApp bot? You will need to scan QR again.'))return;
+    try{
+      await api('/whatsapp/disconnect',{method:'POST'});
+      setBadge('disconnected');
+      msg('Logged out',true);
+    }catch(e){msg(e.message,false)}
+  }
+
+  setBadge('disconnected');
+  poll(true);
+  timer=setInterval(()=>poll(false),3000);
+  </script>
+</body>
+</html>
