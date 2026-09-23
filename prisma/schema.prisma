@@ -28,6 +28,7 @@ model Service {
   id          String   @id @default(cuid())
   name        String
   category    String   @default("Custom")
+  price       Int?
   description String?
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())

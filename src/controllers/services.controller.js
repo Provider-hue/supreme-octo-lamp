@@ -4,6 +4,7 @@ const { prisma } = require('../lib/prisma');
 const createServiceSchema = z.object({
   name: z.string().min(1).max(200),
   category: z.string().min(1).max(100).optional().default('Custom'),
+  price: z.number().int().min(0).nullable().optional(),
   description: z.string().max(2000).optional(),
   active: z.boolean().optional(),
 });
@@ -12,6 +13,7 @@ const updateServiceSchema = z
   .object({
     name: z.string().min(1).max(200).optional(),
     category: z.string().min(1).max(100).optional(),
+    price: z.number().int().min(0).nullable().optional(),
     description: z.string().max(2000).optional(),
     active: z.boolean().optional(),
   })
@@ -33,6 +35,7 @@ async function createService(req, res, next) {
       data: {
         name: parsed.name,
         category: parsed.category,
+        price: parsed.price ?? null,
         description: parsed.description,
         active: parsed.active ?? true,
       },
@@ -50,6 +53,7 @@ async function updateService(req, res, next) {
     const data = {};
     if (parsed.name !== undefined) data.name = parsed.name;
     if (parsed.category !== undefined) data.category = parsed.category;
+    if (parsed.price !== undefined) data.price = parsed.price;
     if (parsed.description !== undefined) data.description = parsed.description;
     if (parsed.active !== undefined) data.active = parsed.active;
 
