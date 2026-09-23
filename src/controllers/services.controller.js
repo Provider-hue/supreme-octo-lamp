@@ -39,7 +39,8 @@ async function createService(req, res, next) {
     });
     return res.status(201).json(service);
   } catch (err) {
-    return next(err);
+    console.error('SERVICE CREATE ERROR:', err);
+    return res.status(500).json({ error: 'Create failed', detail: err.message, code: err.code });
   }
 }
 
