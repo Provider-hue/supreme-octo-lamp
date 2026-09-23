@@ -17,7 +17,7 @@ async function listVisits(req, res, next) {
       orderBy: { visitedAt: 'desc' },
       include: {
         user: { select: { id: true, name: true, wpNo: true } },
-        service: { select: { id: true, name: true } },
+        service: { select: { id: true, name: true, category: true } },
       },
     });
     return res.json(visits);
