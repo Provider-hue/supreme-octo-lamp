@@ -7,6 +7,7 @@
   "scripts": {
     "start": "prisma generate && node server.js",
     "dev": "node server.js",
+    "postinstall": "prisma generate",
     "build": "prisma generate",
     "migrate": "prisma migrate dev",
     "generate": "prisma generate",
