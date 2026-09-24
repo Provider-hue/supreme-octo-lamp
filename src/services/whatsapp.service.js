@@ -43,47 +43,88 @@ function fmtOfferDate() {
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-function renderTemplate(templateName, params = []) {
-  const name = params[0] != null ? String(params[0]) : '';
-  const service = params[1] != null ? String(params[1]) : 'service';
+function fillPlaceholders(text, vars) {
+  let out = String(text || '');
+  Object.keys(vars).forEach((k) => {
+    out = out.split(`{${k}}`).join(String(vars[k] != null ? vars[k] : ''));
+  });
+  return out;
+}
 
+function builtinTemplate(templateName, vars) {
   switch (templateName) {
     case 'birthday_wish':
       return [
-        `Happy Birthday, ${name}! 🎂`,
+        `Happy Birthday, ${vars.name}! 🎂`,
         `${SALON_NAME} wishes you a wonderful year ahead.`,
-        `Gift for you: ${OFFER_DETAILS} — valid till ${fmtOfferDate()}.`,
+        `Gift for you: ${vars.offer} — valid till ${vars.date}.`,
         `Make your day special with us! ✨`,
       ].join('\n');
     case 'reengagement_nudge':
       return [
-        `Hi ${name}, it's been a while! 💇`,
+        `Hi ${vars.name}, it's been a while! 💇`,
         `Your favourite chair at ${SALON_NAME} is waiting.`,
         `Come by this week — something special is on us. 💙`,
       ].join('\n');
     case 'thank_you':
       return [
-        `Thank you, ${name}! 🙏`,
-        `Loved having you at ${SALON_NAME} today. Hope you loved your ${service}!`,
+        `Thank you, ${vars.name}! 🙏`,
+        `Loved having you at ${SALON_NAME} today. Hope you loved your ${vars.service}!`,
         `See you soon. 💙`,
       ].join('\n');
     case 'thank_you_review':
       return [
-        `Thanks for visiting us today, ${name}! ✨`,
-        `Glad you liked your ${service}.`,
+        `Thanks for visiting us today, ${vars.name}! ✨`,
+        `Glad you liked your ${vars.service}.`,
         `A quick Google review would mean a lot to us! 🙏`,
       ].join('\n');
-    default: {
-      let text = String(templateName || '');
-      params.forEach((p, i) => {
-        text = text.split(`{${i + 1}}`).join(String(p));
-        text = text.split(`{${i}}`).join(String(p));
-      });
-      text = text.split('{name}').join(name);
-      text = text.split('{service}').join(service);
-      return text;
-    }
+    case 'default_offer':
+      return [
+        `Hello ${vars.name} 👋`,
+        ``,
+        `We have a special offer for you at ${SALON_NAME}.`,
+        `Get ${vars.offer} on your next visit.`,
+        `Offer valid till ${vars.date}.`,
+        ``,
+        `Contact us to book your appointment. ✨`,
+      ].join('\n');
+    default:
+      return null;
   }
+}
+
+async function renderTemplate(templateName, params = []) {
+  const name = params[0] != null ? String(params[0]) : '';
+  const service = params[1] != null ? String(params[1]) : 'service';
+  const vars = {
+    name,
+    service,
+    salon: SALON_NAME,
+    offer: OFFER_DETAILS,
+    date: fmtOfferDate(),
+    0: name,
+    1: service,
+  };
+
+  try {
+    const dbTpl = await prisma.messageTemplate.findUnique({ where: { key: templateName } });
+    if (dbTpl && dbTpl.body) {
+      return fillPlaceholders(dbTpl.body, vars);
+    }
+  } catch (_) {
+    /* fall through to builtin */
+  }
+
+  const builtin = builtinTemplate(templateName, vars);
+  if (builtin) return builtin;
+
+  // unknown key: treat as raw message body
+  let text = String(templateName || '');
+  params.forEach((p, i) => {
+    text = text.split(`{${i + 1}}`).join(String(p));
+    text = text.split(`{${i}}`).join(String(p));
+  });
+  return fillPlaceholders(text, vars);
 }
 
 /* ---------- socket ---------- */
@@ -266,7 +307,7 @@ async function sendMessage(toNumber, text, triggerType = 'MANUAL', userId = null
 }
 
 async function sendTemplateMessage(toNumber, templateName, params = [], triggerType = 'MANUAL', userId = null) {
-  const text = renderTemplate(templateName, params);
+  const text = await renderTemplate(templateName, params);
   return sendMessage(toNumber, text, triggerType, userId, templateName);
 }
 

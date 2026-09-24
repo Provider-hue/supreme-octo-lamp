@@ -167,9 +167,9 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
 </section>
 
 <section id="customerManage" class="section">
-  <div class="top"><div><h2>Customer Manage</h2><p>Send WhatsApp offers, discounts and customer messages.</p></div></div>
+  <div class="top"><div><h2>Customer Manage</h2><p>Send WhatsApp offers, discounts and custom messages.</p></div></div>
   <div class="panel">
-    <div class="notice">Select customers and click Send to open WhatsApp with a personalized offer message.</div>
+    <div class="notice">Pick a template or write a custom message. Use <b>{name}</b>, <b>{offer}</b>, <b>{date}</b>, <b>{salon}</b>, <b>{service}</b> as placeholders — they fill in automatically per customer.</div>
     <div class="toolbar">
       <input id="manageSearch" placeholder="Search customer..." oninput="debounceManage()">
       <select id="manageAudience" onchange="loadManage()">
@@ -179,15 +179,35 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
         <option value="90">No visit in 90+ days</option>
       </select>
     </div>
+
     <div class="panel" style="box-shadow:none;padding:0;border:0">
-      <div class="panel-head"><h3>WhatsApp Message</h3><button class="secondary" onclick="openBulkMessage()">Create Offer</button></div>
-      <div id="manageMessage" class="message-box">Hello {name} &#128075;
+      <div class="panel-head">
+        <h3>Message Template</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="secondary" onclick="openTemplateModal()">+ New Template</button>
+          <button class="secondary" onclick="openBulkMessage()">Edit / Save As</button>
+        </div>
+      </div>
+      <div class="form-group" style="margin-bottom:10px">
+        <select id="manageTemplatePick" onchange="onTemplatePick()" style="width:100%;max-width:420px">
+          <option value="">— Select a template —</option>
+        </select>
+      </div>
+      <textarea id="manageMessage" class="message-box" rows="7" style="width:100%;resize:vertical;font:inherit;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff" oninput="previewManageMessage()">Hello {name} 👋
 
 We have a special offer for you at EQUALS UNISEX SALON.
 Get {offer} on your next visit.
+Offer valid till {date}.
 
-Contact us to book your appointment. &#10024;</div>
+Contact us to book your appointment. ✨</textarea>
+      <div style="margin-top:8px;font-size:12px;color:#888">Preview for first matching customer: <span id="managePreview" style="color:#333">—</span></div>
     </div>
+
+    <div class="panel" style="box-shadow:none;padding:0;border:0;margin-top:14px">
+      <div class="panel-head"><h3>Saved Templates</h3></div>
+      <div id="templateList"><div class="loading"></div></div>
+    </div>
+
     <div id="manageTable"><div class="loading"></div></div>
   </div>
 </section>
@@ -197,19 +217,36 @@ Contact us to book your appointment. &#10024;</div>
 
 <div id="messageModal" class="modal">
   <div class="modal-box">
-    <div class="modal-head"><h3>Create WhatsApp Offer</h3><button class="close" onclick="closeModal('messageModal')">&times;</button></div>
+    <div class="modal-head"><h3>Save Message as Template</h3><button class="close" onclick="closeModal('messageModal')">&times;</button></div>
     <div class="form-grid form">
+      <div class="form-group"><label>Template Name *</label><input id="tplName" placeholder="e.g. Diwali Offer, Wedding Promo"></div>
       <div class="form-group"><label>Offer / Discount</label><input id="offerText" value="20% OFF"></div>
       <div class="form-group"><label>Valid Till</label><input id="offerDate" type="date"></div>
-      <div class="form-group full"><label>Message</label><textarea id="offerMessage" rows="6">Hello {name} &#128075;
+      <div class="form-group full"><label>Message Body</label><textarea id="offerMessage" rows="7">Hello {name} 👋
 
 We have a special offer for you at EQUALS UNISEX SALON.
 Get {offer} on your next visit.
 Offer valid till {date}.
 
-Contact us to book your appointment. &#10024;</textarea></div>
+Contact us to book your appointment. ✨</textarea></div>
+      <div class="form-group full" style="font-size:12px;color:#888">Placeholders: <b>{name}</b> <b>{offer}</b> <b>{date}</b> <b>{salon}</b> <b>{service}</b></div>
     </div>
-    <div class="form-actions"><button class="secondary" onclick="closeModal('messageModal')">Cancel</button><button class="primary" onclick="saveOfferMessage()">Use Message</button></div>
+    <div class="form-actions"><button class="secondary" onclick="closeModal('messageModal')">Cancel</button><button class="primary" onclick="saveOfferMessage()">Save Template</button></div>
+  </div>
+</div>
+
+<div id="templateModal" class="modal">
+  <div class="modal-box">
+    <div class="modal-head"><h3 id="templateModalTitle">New Template</h3><button class="close" onclick="closeModal('templateModal')">&times;</button></div>
+    <div class="form-grid form">
+      <div class="form-group full"><label>Template Name *</label><input id="tmName" placeholder="e.g. Festival Greeting"></div>
+      <div class="form-group full"><label>Message *</label><textarea id="tmBody" rows="7" placeholder="Hi {name}! ..."></textarea></div>
+      <div class="form-group full" style="font-size:12px;color:#888">Placeholders: <b>{name}</b> <b>{offer}</b> <b>{date}</b> <b>{salon}</b> <b>{service}</b></div>
+    </div>
+    <div class="form-actions">
+      <button class="secondary" onclick="closeModal('templateModal')">Cancel</button>
+      <button class="primary" id="tmSaveBtn" onclick="saveTemplate()">Save Template</button>
+    </div>
   </div>
 </div>
 
@@ -288,7 +325,7 @@ function show(id,btn){
   if(btn)btn.classList.add('active');
   if(id==='dashboard')renderDashboard();
   if(id==='allCustomers')loadCustomers();
-  if(id==='customerManage')loadManage();
+  if(id==='customerManage'){loadManage();loadTemplates();previewManageMessage()}
   if(id==='addCustomer'){populateCategorySelect();populateServiceSelect()}
   window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -535,6 +572,132 @@ async function saveCustomer(){
 }
 
 /* ---------- customer manage / whatsapp ---------- */
+let allTemplates=[];
+let editingTemplateId=null;
+let activeTemplateId='';
+
+function loadTemplateState(t){
+  if(!t){return}
+  if(t==='customerManage')loadTemplates();
+}
+
+async function loadTemplates(){
+  try{
+    allTemplates=await api('/templates');
+  }catch(e){allTemplates=[]}
+  renderTemplatePicker();
+  renderTemplateList();
+}
+
+function renderTemplatePicker(){
+  const sel=document.getElementById('manageTemplatePick');
+  if(!sel)return;
+  const cur=activeTemplateId;
+  sel.innerHTML='<option value="">— Select a template —</option>'+
+    allTemplates.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}${t.isSystem?' (system)':''}</option>`).join('');
+  if(cur)sel.value=cur;
+}
+
+function onTemplatePick(){
+  const id=document.getElementById('manageTemplatePick').value;
+  activeTemplateId=id;
+  const t=allTemplates.find(x=>x.id===id);
+  const box=document.getElementById('manageMessage');
+  if(t&&box){
+    box.value=t.body;
+    previewManageMessage();
+  }
+}
+
+function fillTpl(text,c){
+  const offer=document.getElementById('offerText')?.value||'20% OFF';
+  const date=document.getElementById('offerDate')?.value||'this month';
+  return String(text||'')
+    .replaceAll('{name}',c?.name||'{name}')
+    .replaceAll('{offer}',offer)
+    .replaceAll('{date}',date)
+    .replaceAll('{salon}','EQUALS UNISEX SALON')
+    .replaceAll('{service}',(c?.visits&&c.visits[0]?.service?.name)||'service');
+}
+
+function previewManageMessage(){
+  const box=document.getElementById('managePreview');
+  if(!box)return;
+  const c=allUsers[0]||allVisits[0]?.user;
+  const txt=document.getElementById('manageMessage').value;
+  box.textContent=fillTpl(txt,c?{name:c.name}:null).split('\n')[0].slice(0,120);
+}
+
+function renderTemplateList(){
+  const box=document.getElementById('templateList');
+  if(!box)return;
+  if(!allTemplates.length){box.innerHTML='<div class="empty">No templates yet.</div>';return}
+  box.innerHTML=`<table><thead><tr><th>NAME</th><th>PREVIEW</th><th>TYPE</th><th>ACTION</th></tr></thead><tbody>${allTemplates.map(t=>`
+    <tr>
+      <td><b>${esc(t.name)}</b></td>
+      <td style="max-width:320px;white-space:pre-wrap;word-break:break-word;font-size:12px;color:#555">${esc(t.body.slice(0,100))}${t.body.length>100?'…':''}</td>
+      <td>${t.isSystem?'System':'Custom'}</td>
+      <td>
+        <button class="small-btn" onclick="useTemplate('${t.id}')">Use</button>
+        <button class="small-btn" onclick="editTemplate('${t.id}')">Edit</button>
+        ${t.isSystem?'':`<button class="small-btn danger" onclick="deleteTemplate('${t.id}')">Delete</button>`}
+      </td>
+    </tr>`).join('')}</tbody></table>`;
+}
+
+function useTemplate(id){
+  activeTemplateId=id;
+  document.getElementById('manageTemplatePick').value=id;
+  onTemplatePick();
+  toast('Template loaded into editor');
+}
+
+function openTemplateModal(id){
+  editingTemplateId=id||null;
+  document.getElementById('templateModalTitle').textContent=id?'Edit Template':'New Template';
+  const t=id?allTemplates.find(x=>x.id===id):null;
+  document.getElementById('tmName').value=t?t.name:'';
+  document.getElementById('tmBody').value=t?t.body:'';
+  document.getElementById('templateModal').classList.add('show');
+}
+
+function editTemplate(id){openTemplateModal(id)}
+
+async function saveTemplate(){
+  const name=document.getElementById('tmName').value.trim();
+  const body=document.getElementById('tmBody').value.trim();
+  if(!name||!body){toast('Name and message are required.',true);return}
+  const btn=document.getElementById('tmSaveBtn');
+  btn.disabled=true;
+  try{
+    if(editingTemplateId){
+      await api('/templates/'+editingTemplateId,{method:'PATCH',body:JSON.stringify({name,body})});
+      toast('Template updated');
+    }else{
+      const t=await api('/templates',{method:'POST',body:JSON.stringify({name,body})});
+      toast('Template saved');
+      activeTemplateId=t.id;
+    }
+    closeModal('templateModal');
+    await loadTemplates();
+    if(activeTemplateId){
+      document.getElementById('manageTemplatePick').value=activeTemplateId;
+      onTemplatePick();
+    }
+  }catch(e){toast(e.message,true)}
+  finally{btn.disabled=false}
+}
+
+async function deleteTemplate(id){
+  if(!confirm('Delete this template?'))return;
+  try{
+    await api('/templates/'+id,{method:'DELETE'});
+    if(activeTemplateId===id){activeTemplateId='';}
+    toast('Template deleted');
+    await loadTemplates();
+  }catch(e){toast(e.message,true)}
+}
+
 function renderManage(){
   const box=document.getElementById('manageTable');
   if(!allUsers.length){box.innerHTML='<div class="empty">No customers match this audience.</div>';return}
@@ -546,26 +709,40 @@ function renderManage(){
 }
 function currentUser(id){return findUser(id)||allUsers.find(x=>x.id===id)}
 function renderMessage(name){
-  const tpl=document.getElementById('manageMessage').textContent;
-  return tpl.replaceAll('{name}',name).replaceAll('{offer}','20% OFF').replaceAll('{date}','this month');
+  const tpl=document.getElementById('manageMessage').value;
+  const c=allUsers.find(u=>u.name===name)||{name};
+  return fillTpl(tpl,c);
 }
 async function sendWhatsApp(id){
   const c=currentUser(id);if(!c)return;
-  const text=renderMessage(c.name);
+  const text=fillTpl(document.getElementById('manageMessage').value,c);
   try{
     const r=await api('/admin/send-wp-message',{method:'POST',body:JSON.stringify({userIds:[id],text})});
     if(r.failed>0)toast('Send failed — is the bot connected? Open /whatsapp',true);
     else toast('WhatsApp sent to '+c.name,true);
   }catch(e){toast(e.message,true)}
 }
-function openBulkMessage(){document.getElementById('messageModal').classList.add('show');document.getElementById('offerDate').value=todayISO()}
+function openBulkMessage(){
+  document.getElementById('offerDate').value=todayISO();
+  const t=allTemplates.find(x=>x.id===activeTemplateId);
+  document.getElementById('tplName').value=t?t.name:'';
+  document.getElementById('offerMessage').value=document.getElementById('manageMessage').value;
+  document.getElementById('messageModal').classList.add('show');
+}
 function closeModal(id){document.getElementById(id).classList.remove('show')}
-function saveOfferMessage(){
+async function saveOfferMessage(){
+  const name=document.getElementById('tplName').value.trim();
+  if(!name){toast('Enter a template name.',true);return}
   let msg=document.getElementById('offerMessage').value;
-  msg=msg.replaceAll('{offer}',document.getElementById('offerText').value).replaceAll('{date}',document.getElementById('offerDate').value||'this month');
-  document.getElementById('manageMessage').textContent=msg;
-  closeModal('messageModal');
-  toast('Message template updated');
+  document.getElementById('manageMessage').value=msg;
+  try{
+    const t=await api('/templates',{method:'POST',body:JSON.stringify({name,body:msg})});
+    activeTemplateId=t.id;
+    closeModal('messageModal');
+    await loadTemplates();
+    document.getElementById('manageTemplatePick').value=t.id;
+    toast('Template saved and selected');
+  }catch(e){toast(e.message,true)}
 }
 
 document.getElementById('fDate').value=todayISO();
