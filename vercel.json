@@ -2,7 +2,7 @@
   "version": 2,
   "buildCommand": "npm run generate",
   "rewrites": [
-    { "source": "/(.*)", "destination": "/api" }
+    { "source": "/((?!sw\\.js|manifest\\.json|offline\\.html|config\\.js|pwa\\.js|assets/.+|index\\.html|dashboard\\.html|whatsapp\\.html).*)", "destination": "/api" }
   ],
   "crons": [
     {

@@ -4,6 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>EQUALS UNISEX SALON — Admin Dashboard</title>
+<meta name="description" content="Customer manager, visits, services and WhatsApp bot for Equals Unisex Salon.">
+<meta name="theme-color" content="#151515">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="96x96" href="assets/icons/icon-96.png">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="EQUALS Salon">
+<meta name="mobile-web-app-capable" content="yes">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{--ink:#171717;--muted:#777;--line:#e9e4df;--soft:#faf8f6;--gold:#b58a4a;--white:#fff;--green:#47734b;--red:#a84b4b}
@@ -214,6 +223,7 @@ Contact us to book your appointment. &#10024;</textarea></div>
 <div class="toast" id="toast"></div>
 
 <script src="config.js"></script>
+<script src="pwa.js"></script>
 <script>
 const TOKEN_KEY='equals_token';
 const token=localStorage.getItem(TOKEN_KEY);
