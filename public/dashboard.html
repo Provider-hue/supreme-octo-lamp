@@ -718,7 +718,8 @@ async function sendWhatsApp(id){
   const text=fillTpl(document.getElementById('manageMessage').value,c);
   try{
     const r=await api('/admin/send-wp-message',{method:'POST',body:JSON.stringify({userIds:[id],text})});
-    if(r.failed>0)toast('Send failed — is the bot connected? Open /whatsapp',true);
+    if(r.skipped>0)toast('Messaging is off (MESSAGING_STATUS=0) — message not sent',true);
+    else if(r.failed>0)toast('Send failed — is the bot connected? Open /whatsapp',true);
     else toast('WhatsApp sent to '+c.name,true);
   }catch(e){toast(e.message,true)}
 }

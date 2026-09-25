@@ -29,7 +29,8 @@ async function sendMessage(req, res, next) {
     );
 
     const sent = results.filter((r) => r.status === 'SENT').length;
-    return res.json({ total: results.length, sent, failed: results.length - sent });
+    const skipped = results.filter((r) => r.status === 'SKIPPED').length;
+    return res.json({ total: results.length, sent, skipped, failed: results.length - sent - skipped });
   } catch (err) {
     return next(err);
   }

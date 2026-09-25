@@ -18,6 +18,11 @@ const BOOKING_NOTE = process.env.BOOKING_NOTE || 'Contact us to book your appoin
 const SESSION_DIR = process.env.WA_SESSION_DIR || path.join(__dirname, '..', '..', '.wa_session');
 const SEND_DELAY_MS = parseInt(process.env.WA_SEND_DELAY_MS || '2500', 10);
 
+// Global messaging kill-switch: MESSAGING_STATUS=1 (default) on, 0 = block all sends
+function isMessagingOn() {
+  return String(process.env.MESSAGING_STATUS ?? '1').trim() !== '0';
+}
+
 let sock = null;
 let status = 'disconnected'; // disconnected | connecting | qr | connected
 let qrDataUrl = null;
@@ -265,6 +270,10 @@ async function sendMessage(toNumber, text, triggerType = 'MANUAL', userId = null
   let statusOut = 'FAILED';
   let providerMessageId = null;
   let errorMessage = null;
+
+  if (!isMessagingOn()) {
+    return { status: 'SKIPPED', providerMessageId: null, errorMessage: 'Messaging is off (MESSAGING_STATUS=0)' };
+  }
 
   try {
     const jid = toJid(toNumber);

@@ -32,7 +32,7 @@ async function runBirthdayCheck() {
     if (result.status === 'SENT') {
       await prisma.user.update({ where: { id: u.id }, data: { lastBirthdayYear: year } });
       sent += 1;
-    } else {
+    } else if (result.status !== 'SKIPPED') {
       failed += 1;
     }
   }
@@ -58,7 +58,7 @@ async function runReengagementCheck() {
     if (result.status === 'SENT') {
       await prisma.user.update({ where: { id: u.id }, data: { reengagementSent: true } });
       sent += 1;
-    } else {
+    } else if (result.status !== 'SKIPPED') {
       failed += 1;
     }
   }
