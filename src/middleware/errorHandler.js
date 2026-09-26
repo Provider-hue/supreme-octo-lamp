@@ -10,6 +10,10 @@ function errorHandler(err, req, res, next) {
     return res.status(400).json({ error: 'Validation failed', details: err.issues });
   }
 
+  if (err && typeof err.statusCode === 'number') {
+    return res.status(err.statusCode).json({ error: err.message });
+  }
+
   if (err && typeof err.code === 'string' && err.code.startsWith('P')) {
     if (err.code === 'P2025') {
       return res.status(404).json({ error: 'Record not found' });

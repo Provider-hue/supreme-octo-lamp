@@ -91,6 +91,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
     <button onclick="show('allCustomers',this);closeSidebar()">&#9823; <span>All Customers</span></button>
     <button onclick="show('addCustomer',this);closeSidebar()">&#65291; <span>Add Customer</span></button>
     <button onclick="show('customerManage',this);closeSidebar()">&#9673; <span>Customer Manage</span></button>
+    <button onclick="show('broadcast',this);closeSidebar()">&#9881; <span>Drip Broadcast</span></button>
     <button onclick="window.open('/whatsapp.html','_blank');closeSidebar()">&#128172; <span>WhatsApp Bot</span></button>
   </nav>
   <button class="logout" onclick="logout()">&crarr; <span>Logout</span></button>
@@ -184,6 +185,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
       <div class="panel-head">
         <h3>Message Template</h3>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="primary" onclick="openOfferModal()">&#128228; Send Offer Update</button>
           <button class="secondary" onclick="openTemplateModal()">+ New Template</button>
           <button class="secondary" onclick="openBulkMessage()">Edit / Save As</button>
         </div>
@@ -212,7 +214,52 @@ Contact us to book your appointment. ✨</textarea>
   </div>
 </section>
 
+<section id="broadcast" class="section">
+  <div class="top">
+    <div><h2>Drip Broadcast</h2><p>Slow, ban-safe bulk offers — 1 message every 45-90s, max 250/day, 10am-8pm IST. Most active customers get it first.</p></div>
+    <button class="secondary" onclick="refreshBroadcast()">⟳ Refresh</button>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><h3>Live status</h3><span id="bcPill" style="font-size:12px;font-weight:700;padding:4px 10px;border-radius:20px;background:#eee;color:#666">IDLE</span></div>
+    <div id="bcStatus" style="font-size:14px;color:#555"><div class="loading"></div></div>
+  </div>
+
+  <div class="panel" style="margin-top:16px">
+    <div class="panel-head">
+      <h3>New broadcast</h3>
+      <select id="bcTemplate" onchange="bcPickTemplate()" style="max-width:260px"><option value="">— Load a saved template —</option></select>
+    </div>
+    <div class="notice">Placeholders fill in automatically per customer: <b>{name}</b>, <b>{offer}</b>, <b>{date}</b>, <b>{salon}</b>. After Start, the drip runs on its own — you can Pause / Resume / Stop anytime. Progress survives server restarts.</div>
+    <textarea id="bcMessage" rows="6" style="width:100%;resize:vertical;font:inherit;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff" placeholder="Hi {name} 👋&#10;&#10;We have a special offer for you at {salon}.&#10;Get {offer} on your next visit — valid till {date}.&#10;&#10;Book your slot! ✨"></textarea>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="primary" id="bcStartBtn" onclick="startBroadcast()">▶ Start drip broadcast</button>
+      <button class="secondary" id="bcPauseBtn" onclick="bcAction('pause')" style="display:none">⏸ Pause</button>
+      <button class="secondary" id="bcResumeBtn" onclick="bcAction('resume')" style="display:none">▶ Resume</button>
+      <button class="secondary" id="bcStopBtn" onclick="bcAction('stop')" style="display:none;background:#a84b4b;color:#fff;border-color:#a84b4b">■ Stop</button>
+    </div>
+  </div>
+</section>
+
 </main>
+</div>
+
+<div id="offerModal" class="modal">
+  <div class="modal-box">
+    <div class="modal-head"><h3>Send Offer Update to All Customers</h3><button class="close" onclick="closeModal('offerModal')">&times;</button></div>
+    <div class="notice">Sends through <b>Drip Broadcast</b> — 1 message every 45&ndash;90s, max 250/day, 10am&ndash;8pm IST, most active customers first. Ban-safe.</div>
+    <div class="form-grid form">
+      <div class="form-group full"><label>Choose an existing template (optional)</label>
+        <select id="ofTemplate" onchange="ofPickTemplate()"><option value="">— Write custom —</option></select>
+      </div>
+      <div class="form-group full"><label>Message</label><textarea id="ofMessage" rows="7" placeholder="Hi {name} 👋&#10;&#10;We have a special offer for you at {salon}.&#10;Get {offer} on your next visit — valid till {date}.&#10;&#10;Book your slot! ✨"></textarea></div>
+      <div class="form-group full" style="font-size:12px;color:#888">Placeholders: <b>{name}</b> <b>{offer}</b> <b>{date}</b> <b>{salon}</b> <b>{service}</b></div>
+    </div>
+    <div class="form-actions">
+      <button class="secondary" onclick="closeModal('offerModal')">Cancel</button>
+      <button class="primary" id="ofStartBtn" onclick="startOfferDrip()">&#9654; Start sending</button>
+    </div>
+  </div>
 </div>
 
 <div id="messageModal" class="modal">
@@ -327,6 +374,7 @@ function show(id,btn){
   if(id==='allCustomers')loadCustomers();
   if(id==='customerManage'){loadManage();loadTemplates();previewManageMessage()}
   if(id==='addCustomer'){populateCategorySelect();populateServiceSelect()}
+  if(id==='broadcast'){bcInit();refreshBroadcast()}
   window.scrollTo({top:0,behavior:'smooth'});
 }
 function logout(){localStorage.removeItem(TOKEN_KEY);location.replace('index.html')}
@@ -513,7 +561,84 @@ function clearCustomerForm(){
   document.getElementById('fService').value='';
   document.getElementById('fServiceGroup').style.display='';
   document.getElementById('fCustomService').value='';
-  document.getElementById('fDate').value=todayISO();
+/* ---------- drip broadcast ---------- */
+let bcInited=false;
+async function bcInit(){
+  if(bcInited)return;
+  bcInited=true;
+  try{
+    if(!allTemplates.length)allTemplates=await api('/templates');
+    const sel=document.getElementById('bcTemplate');
+    sel.innerHTML='<option value="">— Load a saved template —</option>'+allTemplates.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}${t.isSystem?' (system)':''}</option>`).join('');
+  }catch(e){}
+}
+function bcPickTemplate(){
+  const t=allTemplates.find(x=>x.id===document.getElementById('bcTemplate').value);
+  if(t){document.getElementById('bcMessage').value=t.body;toast('Template loaded — edit it if needed')}
+}
+async function refreshBroadcast(){
+  const box=document.getElementById('bcStatus');
+  if(!box)return;
+  try{
+    const s=await api('/admin/broadcast');
+    renderBroadcast(s);
+  }catch(e){box.innerHTML='<span style="color:#a84b4b">'+esc(e.message)+'</span>'}
+}
+function renderBroadcast(s){
+  const pill=document.getElementById('bcPill');
+  const c=s.campaign;
+  const active=c&&['RUNNING','PAUSED'].includes(c.status);
+  const status=c?c.status:'IDLE';
+  const colors={RUNNING:'#47734b',PAUSED:'#b58a4a',COMPLETED:'#666',CANCELLED:'#a84b4b',IDLE:'#666'};
+  pill.textContent=status;
+  pill.style.background=(colors[status]||'#666')+'22';
+  pill.style.color=colors[status]||'#666';
+  document.getElementById('bcStartBtn').style.display=active?'none':'';
+  document.getElementById('bcPauseBtn').style.display=c&&c.status==='RUNNING'?'':'none';
+  document.getElementById('bcResumeBtn').style.display=c&&c.status==='PAUSED'?'':'none';
+  document.getElementById('bcStopBtn').style.display=active?'':'none';
+
+  const box=document.getElementById('bcStatus');
+  if(!c){box.innerHTML='<div style="color:#888">No broadcast yet. Write a message below and hit Start.</div>';return}
+  const pct=c.audience?Math.min(100,Math.round(c.sent/c.audience*100)):0;
+  const waOk=s.whatsapp==='connected';
+  box.innerHTML=`
+    <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px">
+      <div><b>${c.sent}</b> sent</div>
+      <div><b>${c.remaining}</b> remaining</div>
+      <div><b>${c.todayCount}/${c.dailyCap}</b> today</div>
+      <div><b>${c.audience}</b> customers</div>
+      <div>Window <b>${String(c.startHourIST).padStart(2,'0')}:00–${String(c.endHourIST).padStart(2,'0')}:00 IST</b></div>
+      <div>WhatsApp: <b style="color:${waOk?'#47734b':'#a84b4b'}">${esc(s.whatsapp)}</b></div>
+      ${c.consecutiveFails?`<div style="color:#a84b4b">Fails: ${c.consecutiveFails}/3</div>`:''}
+      ${c.status==='RUNNING'&&!c.inWindow?'<div style="color:#b58a4a">Outside send window — resumes automatically at 10:00 IST</div>':''}
+    </div>
+    <div style="background:#eee;border-radius:8px;height:10px;overflow:hidden"><div style="width:${pct}%;height:10px;background:#47734b;border-radius:8px;transition:width .4s"></div></div>
+    <div style="font-size:12px;color:#888;margin-top:6px">Message: "${esc(c.message.slice(0,120))}${c.message.length>120?'…':''}"</div>`;
+}
+async function startBroadcast(){
+  const msg=document.getElementById('bcMessage').value.trim();
+  if(!msg){toast('Write a message first',true);return}
+  const btn=document.getElementById('bcStartBtn');
+  btn.disabled=true;
+  try{
+    await api('/admin/broadcast',{method:'POST',body:JSON.stringify({message:msg})});
+    toast('Drip started — first message within 90 seconds');
+    refreshBroadcast();
+  }catch(e){toast(e.message,true)}
+  finally{btn.disabled=false}
+}
+async function bcAction(action){
+  if(action==='stop'&&!confirm('Stop this broadcast for good?'))return;
+  try{
+    await api('/admin/broadcast/'+action,{method:'POST'});
+    toast(action==='stop'?'Broadcast stopped':action==='pause'?'Broadcast paused':'Broadcast resumed');
+    refreshBroadcast();
+  }catch(e){toast(e.message,true)}
+}
+setInterval(()=>{if(document.getElementById('broadcast').classList.contains('active'))refreshBroadcast()},10000);
+
+document.getElementById('fDate').value=todayISO();
 }
 async function saveCustomer(){
   const wpNo=normPhone(document.getElementById('fWhatsapp').value);
@@ -722,6 +847,38 @@ async function sendWhatsApp(id){
     else if(r.failed>0)toast('Send failed — is the bot connected? Open /whatsapp',true);
     else toast('WhatsApp sent to '+c.name,true);
   }catch(e){toast(e.message,true)}
+}
+async function openOfferModal(){
+  if(!allTemplates.length){try{allTemplates=await api('/templates')}catch(e){}}
+  const sel=document.getElementById('ofTemplate');
+  sel.innerHTML='<option value="">— Write custom —</option>'+allTemplates.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}${t.isSystem?' (system)':''}</option>`).join('');
+  document.getElementById('ofMessage').value=document.getElementById('manageMessage').value||'';
+  document.getElementById('offerModal').classList.add('show');
+}
+function ofPickTemplate(){
+  const t=allTemplates.find(x=>x.id===document.getElementById('ofTemplate').value);
+  if(t)document.getElementById('ofMessage').value=t.body;
+}
+async function startOfferDrip(){
+  const msg=document.getElementById('ofMessage').value.trim();
+  if(!msg){toast('Choose a template or write a message',true);return}
+  const btn=document.getElementById('ofStartBtn');
+  btn.disabled=true;
+  try{
+    await api('/admin/broadcast',{method:'POST',body:JSON.stringify({message:msg})});
+    closeModal('offerModal');
+    toast('Offer update queued — first message within 90s');
+    show('broadcast',document.querySelectorAll('.nav button')[4]);
+  }catch(e){
+    if(e.message.includes('already active')){
+      closeModal('offerModal');
+      toast('A broadcast is already running',true);
+      show('broadcast',document.querySelectorAll('.nav button')[4]);
+    } else {
+      toast(e.message,true);
+    }
+  }
+  finally{btn.disabled=false}
 }
 function openBulkMessage(){
   document.getElementById('offerDate').value=todayISO();

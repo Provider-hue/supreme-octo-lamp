@@ -95,3 +95,24 @@ model MessageTemplate {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
+
+enum BroadcastStatus {
+  RUNNING
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+model BroadcastCampaign {
+  id               String          @id @default(cuid())
+  key              String          @unique // = MessageLog.templateName marker (bc_<ts>)
+  label            String          @default("Offer broadcast")
+  message          String
+  status           BroadcastStatus @default(RUNNING)
+  dailyCap         Int             @default(250)
+  startHourIST     Int             @default(10)
+  endHourIST       Int             @default(20)
+  consecutiveFails Int             @default(0)
+  createdAt        DateTime        @default(now())
+  completedAt      DateTime?
+}
