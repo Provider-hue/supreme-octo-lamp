@@ -115,4 +115,6 @@ model BroadcastCampaign {
   consecutiveFails Int             @default(0)
   createdAt        DateTime        @default(now())
   completedAt      DateTime?
+  imageData        Bytes? // optional banner (JPEG/PNG), auto-deleted 24h after terminal status
+  imageName        String?
 }

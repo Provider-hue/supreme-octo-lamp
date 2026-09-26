@@ -226,6 +226,17 @@ Contact us to book your appointment. ✨</textarea>
   </div>
 
   <div class="panel" style="margin-top:16px">
+    <div class="panel-head"><h3>Offer Banner <span style="font-weight:400;color:#888">(optional)</span></h3><span id="bcBannerState" style="font-size:12px;color:#888">No banner</span></div>
+    <div class="notice">Photo is sent as the image with your offer text as its <b>caption</b>. JPG/PNG &middot; auto-resized &middot; max 1MB &middot; stored safely in the database (survives redeploys) &middot; auto-deleted 24h after the broadcast ends. Leave empty to send plain text.</div>
+    <input type="file" id="bcBannerFile" accept="image/jpeg,image/png" style="display:none" onchange="bcBannerPicked(this)">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <button class="secondary" onclick="document.getElementById('bcBannerFile').click()">&#128444; Upload banner</button>
+      <button class="secondary" id="bcBannerRemoveBtn" style="display:none;background:#a84b4b;color:#fff;border-color:#a84b4b" onclick="bcRemoveBanner()">&times; Remove banner</button>
+      <img id="bcBannerThumb" alt="" style="display:none;max-height:64px;border-radius:8px;border:1px solid var(--line)">
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top:16px">
     <div class="panel-head">
       <h3>New broadcast</h3>
       <select id="bcTemplate" onchange="bcPickTemplate()" style="max-width:260px"><option value="">— Load a saved template —</option></select>
@@ -253,6 +264,12 @@ Contact us to book your appointment. ✨</textarea>
         <select id="ofTemplate" onchange="ofPickTemplate()"><option value="">— Write custom —</option></select>
       </div>
       <div class="form-group full"><label>Message</label><textarea id="ofMessage" rows="7" placeholder="Hi {name} 👋&#10;&#10;We have a special offer for you at {salon}.&#10;Get {offer} on your next visit — valid till {date}.&#10;&#10;Book your slot! ✨"></textarea></div>
+      <div class="form-group full"><label>Banner image (optional — photo + your message as caption)</label>
+        <input type="file" id="ofBannerFile" accept="image/jpeg,image/png" onchange="ofBannerPicked(this)">
+        <div id="ofBannerInfo" style="font-size:12px;color:#888;margin-top:4px">No banner — message sends as plain text.</div>
+        <img id="ofBannerThumb" alt="" style="display:none;max-height:70px;margin-top:6px;border-radius:8px;border:1px solid var(--line)">
+        <button type="button" id="ofBannerClear" class="secondary" style="display:none;margin-top:6px;padding:4px 10px;font-size:12px" onclick="ofBannerClear()">&times; Remove banner</button>
+      </div>
       <div class="form-group full" style="font-size:12px;color:#888">Placeholders: <b>{name}</b> <b>{offer}</b> <b>{date}</b> <b>{salon}</b> <b>{service}</b></div>
     </div>
     <div class="form-actions">
@@ -599,6 +616,7 @@ function renderBroadcast(s){
   document.getElementById('bcPauseBtn').style.display=c&&c.status==='RUNNING'?'':'none';
   document.getElementById('bcResumeBtn').style.display=c&&c.status==='PAUSED'?'':'none';
   document.getElementById('bcStopBtn').style.display=active?'':'none';
+  bcRenderBanner(c);
 
   const box=document.getElementById('bcStatus');
   if(!c){box.innerHTML='<div style="color:#888">No broadcast yet. Write a message below and hit Start.</div>';return}
@@ -624,7 +642,10 @@ async function startBroadcast(){
   const btn=document.getElementById('bcStartBtn');
   btn.disabled=true;
   try{
-    await api('/admin/broadcast',{method:'POST',body:JSON.stringify({message:msg})});
+    const body={message:msg};
+    if(bcPendingBanner){body.imageBase64=bcPendingBanner.base64;body.imageName=bcPendingBanner.name}
+    await api('/admin/broadcast',{method:'POST',body:JSON.stringify(body)});
+    if(bcPendingBanner){bcPendingBanner=null;document.getElementById('bcBannerFile').value=''}
     toast('Drip started — first message within 90 seconds');
     refreshBroadcast();
   }catch(e){toast(e.message,true)}
@@ -639,6 +660,142 @@ async function bcAction(action){
   }catch(e){toast(e.message,true)}
 }
 setInterval(()=>{if(document.getElementById('broadcast').classList.contains('active'))refreshBroadcast()},10000);
+
+/* ---------- offer banner (image + caption) ---------- */
+let bcPendingBanner=null;   // uploaded before any active campaign → attaches on next start
+let ofPendingBanner=null;   // modal-local banner
+let bcThumbKey=null,bcThumbObjUrl=null;
+
+function resizeBanner(file){
+  return new Promise((resolve,reject)=>{
+    if(!/image\/(jpeg|png)$/.test(file.type||'')){reject(new Error('Only JPG or PNG images'));return}
+    const url=URL.createObjectURL(file);
+    const img=new Image();
+    img.onload=()=>{
+      try{
+        const maxW=1080;
+        const scale=Math.min(1,maxW/(img.naturalWidth||maxW));
+        const w=Math.max(1,Math.round(img.naturalWidth*scale)),h=Math.max(1,Math.round(img.naturalHeight*scale));
+        const cv=document.createElement('canvas');cv.width=w;cv.height=h;
+        cv.getContext('2d').drawImage(img,0,0,w,h);
+        const dataUrl=cv.toDataURL('image/jpeg',0.82);
+        URL.revokeObjectURL(url);
+        const b64=(dataUrl.split(',')[1]||'');
+        if(!b64.length){reject(new Error('Could not process image'));return}
+        if(b64.length>2000000){reject(new Error('Image too large even after resize — pick a smaller photo'));return}
+        resolve({base64:dataUrl,name:((file.name||'banner').replace(/\.(png|jpe?g)$/i,''))+'.jpg'});
+      }catch(e){URL.revokeObjectURL(url);reject(new Error('Could not process image'))}
+    };
+    img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('Could not read image file'))};
+    img.src=url;
+  });
+}
+
+function bcSetBannerPreview(b){
+  const img=document.getElementById('bcBannerThumb');
+  img.src=b.base64.startsWith('data:')?b.base64:'data:image/jpeg;base64,'+b.base64;
+  img.style.display='';
+  document.getElementById('bcBannerState').textContent='Pending: '+(b.name||'banner.jpg')+' — attaches on next start';
+  document.getElementById('bcBannerState').style.color='#b58a4a';
+  document.getElementById('bcBannerRemoveBtn').style.display='';
+}
+
+function bcClearBannerPreview(text){
+  const img=document.getElementById('bcBannerThumb');
+  img.style.display='none';img.removeAttribute('src');
+  document.getElementById('bcBannerState').textContent=text||'No banner';
+  document.getElementById('bcBannerState').style.color='#888';
+  document.getElementById('bcBannerRemoveBtn').style.display='none';
+}
+
+async function bcBannerPicked(input){
+  const file=input.files&&input.files[0];
+  if(!file)return;
+  try{
+    const b=await resizeBanner(file);
+    bcSetBannerPreview(b);
+    try{
+      await api('/admin/broadcast/banner',{method:'POST',body:JSON.stringify({imageBase64:b.base64,imageName:b.name})});
+      bcPendingBanner=null;
+      toast('Banner attached to the running broadcast');
+    }catch(err){
+      if(err.message&&err.message.includes('No active broadcast')){
+        bcPendingBanner=b;
+        toast('Banner saved — it will attach when you start');
+      }else throw err;
+    }
+    refreshBroadcast();
+  }catch(e){toast(e.message||'Upload failed',true)}
+  input.value='';
+}
+
+async function bcRemoveBanner(){
+  bcPendingBanner=null;
+  document.getElementById('bcBannerFile').value='';
+  try{
+    await api('/admin/broadcast/banner',{method:'POST',body:JSON.stringify({remove:true})});
+    toast('Banner removed — further messages send as plain text');
+  }catch(e){
+    if(e.message&&e.message.includes('No active broadcast'))toast('Pending banner cleared');
+    else{toast(e.message,true);return}
+  }
+  bcThumbKey=null;
+  bcClearBannerPreview();
+  refreshBroadcast();
+}
+
+function bcRenderBanner(c){
+  const has=c&&c.hasImage;
+  if(has){
+    const key=c.id+':'+(c.imageName||'');
+    document.getElementById('bcBannerState').textContent='Banner: '+(c.imageName||'banner.jpg');
+    document.getElementById('bcBannerState').style.color='#47734b';
+    document.getElementById('bcBannerRemoveBtn').style.display='';
+    if(key!==bcThumbKey){
+      bcThumbKey=key;
+      fetch(API_BASE+'/api/admin/broadcast/banner',{headers:{Authorization:'Bearer '+token}})
+        .then(r=>{if(!r.ok)throw 0;return r.blob()})
+        .then(bl=>{
+          if(bcThumbObjUrl)URL.revokeObjectURL(bcThumbObjUrl);
+          bcThumbObjUrl=URL.createObjectURL(bl);
+          const img=document.getElementById('bcBannerThumb');
+          img.src=bcThumbObjUrl;img.style.display='';
+        }).catch(()=>{});
+    }
+    return;
+  }
+  bcThumbKey=null;
+  if(bcPendingBanner){bcSetBannerPreview(bcPendingBanner);return}
+  bcClearBannerPreview();
+}
+
+async function ofBannerPicked(input){
+  const file=input.files&&input.files[0];
+  if(!file)return;
+  try{
+    const b=await resizeBanner(file);
+    ofPendingBanner=b;
+    const img=document.getElementById('ofBannerThumb');
+    img.src=b.base64.startsWith('data:')?b.base64:'data:image/jpeg;base64,'+b.base64;
+    img.style.display='';
+    const info=document.getElementById('ofBannerInfo');
+    info.textContent='Banner: '+(b.name||'banner.jpg')+' — photo + your message as caption';
+    info.style.color='#47734b';
+    document.getElementById('ofBannerClear').style.display='';
+  }catch(e){toast(e.message,true)}
+  input.value='';
+}
+
+function ofBannerClear(){
+  ofPendingBanner=null;
+  document.getElementById('ofBannerFile').value='';
+  const img=document.getElementById('ofBannerThumb');
+  img.style.display='none';img.removeAttribute('src');
+  const info=document.getElementById('ofBannerInfo');
+  info.textContent='No banner — message sends as plain text.';
+  info.style.color='#888';
+  document.getElementById('ofBannerClear').style.display='none';
+}
 
 async function saveCustomer(){
   const wpNo=normPhone(document.getElementById('fWhatsapp').value);
@@ -853,6 +1010,7 @@ async function openOfferModal(){
   const sel=document.getElementById('ofTemplate');
   sel.innerHTML='<option value="">— Write custom —</option>'+allTemplates.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}${t.isSystem?' (system)':''}</option>`).join('');
   document.getElementById('ofMessage').value=document.getElementById('manageMessage').value||'';
+  ofBannerClear();
   document.getElementById('offerModal').classList.add('show');
 }
 function ofPickTemplate(){
@@ -865,7 +1023,10 @@ async function startOfferDrip(){
   const btn=document.getElementById('ofStartBtn');
   btn.disabled=true;
   try{
-    await api('/admin/broadcast',{method:'POST',body:JSON.stringify({message:msg})});
+    const body={message:msg};
+    if(ofPendingBanner){body.imageBase64=ofPendingBanner.base64;body.imageName=ofPendingBanner.name}
+    await api('/admin/broadcast',{method:'POST',body:JSON.stringify(body)});
+    ofBannerClear();
     closeModal('offerModal');
     toast('Offer update queued — first message within 90s');
     show('broadcast',document.querySelectorAll('.nav button')[4]);

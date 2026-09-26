@@ -233,9 +233,9 @@ async function ensureConnected() {
 }
 
 /* ---------- queue sender ---------- */
-function enqueue(jid, text) {
+function enqueue(jid, payload) {
   return new Promise((resolve) => {
-    queue.push({ jid, text, resolve });
+    queue.push({ jid, payload, resolve });
     processQueue();
   });
 }
@@ -253,7 +253,11 @@ async function processQueue() {
         item.resolve({ ok: false, error: 'WhatsApp not connected. Scan QR at /whatsapp' });
         continue;
       }
-      await sock.sendMessage(item.jid, { text: item.text });
+      if (item.payload.image) {
+        await sock.sendMessage(item.jid, { image: item.payload.image, caption: item.payload.text || '' });
+      } else {
+        await sock.sendMessage(item.jid, { text: item.payload.text });
+      }
       item.resolve({ ok: true });
       await new Promise((r) => setTimeout(r, SEND_DELAY_MS));
     } catch (err) {
@@ -266,7 +270,7 @@ async function processQueue() {
 }
 
 /* ---------- public API ---------- */
-async function sendMessage(toNumber, text, triggerType = 'MANUAL', userId = null, templateName = 'custom') {
+async function deliver(toNumber, makePayload, triggerType = 'MANUAL', userId = null, templateName = 'custom') {
   let statusOut = 'FAILED';
   let providerMessageId = null;
   let errorMessage = null;
@@ -286,7 +290,7 @@ async function sendMessage(toNumber, text, triggerType = 'MANUAL', userId = null
       throw new Error(status === 'qr' ? 'Waiting for QR scan. Open /whatsapp to pair.' : 'WhatsApp not connected. Open /whatsapp to pair.');
     }
 
-    const result = await enqueue(jid, text);
+    const result = await enqueue(jid, makePayload());
     if (!result.ok) throw new Error(result.error);
     statusOut = 'SENT';
     providerMessageId = `local_${Date.now()}`;
@@ -313,6 +317,14 @@ async function sendMessage(toNumber, text, triggerType = 'MANUAL', userId = null
   }
 
   return { status: statusOut, providerMessageId, errorMessage };
+}
+
+async function sendMessage(toNumber, text, triggerType = 'MANUAL', userId = null, templateName = 'custom') {
+  return deliver(toNumber, () => ({ text }), triggerType, userId, templateName);
+}
+
+async function sendImageMessage(toNumber, imageBuffer, caption, triggerType = 'MANUAL', userId = null, templateName = 'custom') {
+  return deliver(toNumber, () => ({ image: imageBuffer, text: caption || '' }), triggerType, userId, templateName);
 }
 
 async function sendTemplateMessage(toNumber, templateName, params = [], triggerType = 'MANUAL', userId = null) {
@@ -364,6 +376,7 @@ async function disconnect() {
 
 module.exports = {
   sendMessage,
+  sendImageMessage,
   sendTemplateMessage,
   sendBirthdayWish,
   sendReengagement,

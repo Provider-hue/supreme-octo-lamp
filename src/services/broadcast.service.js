@@ -1,8 +1,10 @@
 const { prisma } = require('../lib/prisma');
-const { sendMessage, renderTemplate, getStatus: getWhatsappStatus } = require('./whatsapp.service');
+const { sendMessage, sendImageMessage, renderTemplate, getStatus: getWhatsappStatus } = require('./whatsapp.service');
 
 /* Drip broadcast: 1 message per tick (45-90s jitter), daily cap, IST send window.
-   Progress is derived from MessageLog rows keyed by campaign.key — survives restarts. */
+   Progress is derived from MessageLog rows keyed by campaign.key — survives restarts.
+   Optional banner (imageData BYTEA) rides as image+caption; auto-deleted 24h after
+   the campaign reaches a terminal status. */
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const MAX_ATTEMPTS_PER_USER = 2; // 1 send + 1 retry after a failure
@@ -10,6 +12,58 @@ const MAX_CONSECUTIVE_FAILS = 3; // auto-pause
 const TICK_MIN_MS = 45000;
 const TICK_JITTER_MS = 45000;
 const DEFAULT_DAILY_CAP = parseInt(process.env.BROADCAST_DAILY_CAP || '250', 10);
+const MAX_IMAGE_BYTES = 1024 * 1024; // 1MB hard cap
+const BANNER_DELETE_AFTER_MS = 24 * 60 * 60 * 1000; // 24h after terminal status
+
+function httpError(statusCode, message) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+}
+
+/* base64 (raw or dataURL) -> Buffer; validates magic bytes + size */
+function decodeAndValidateImage(b64) {
+  let s = String(b64 || '');
+  const m = s.match(/^data:image\/(?:jpeg|png);base64,([\s\S]*)$/i);
+  if (m) s = m[1];
+  s = s.replace(/\s/g, '');
+  if (!s) throw httpError(400, 'Image data is empty');
+  const buf = Buffer.from(s, 'base64');
+  if (!buf.length) throw httpError(400, 'Image could not be decoded');
+  if (buf.length > MAX_IMAGE_BYTES) throw httpError(400, 'Image too large (max 1MB after resize)');
+  const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  if (!isJpeg && !isPng) throw httpError(400, 'Only real JPEG or PNG images are allowed');
+  return buf;
+}
+
+function isBannerCleanupDue(campaign, now = Date.now()) {
+  return (
+    !!campaign.imageData &&
+    (campaign.status === 'COMPLETED' || campaign.status === 'CANCELLED') &&
+    !!campaign.completedAt &&
+    now - new Date(campaign.completedAt).getTime() >= BANNER_DELETE_AFTER_MS
+  );
+}
+
+async function cleanupExpiredBanners() {
+  const due = await prisma.broadcastCampaign.findMany({
+    where: {
+      status: { in: ['COMPLETED', 'CANCELLED'] },
+      imageData: { not: null },
+      completedAt: { lt: new Date(Date.now() - BANNER_DELETE_AFTER_MS) },
+    },
+    select: { id: true },
+  });
+  if (due.length) {
+    await prisma.broadcastCampaign.updateMany({
+      where: { id: { in: due.map((c) => c.id) } },
+      data: { imageData: null, imageName: null },
+    });
+    console.log(`Banner cleanup: cleared ${due.length} expired banner(s)`);
+  }
+  return due.length;
+}
 
 let timer = null;
 let ticking = false;
@@ -77,6 +131,8 @@ async function tick() {
   if (ticking) return { skipped: true, reason: 'busy' };
   ticking = true;
   try {
+    await cleanupExpiredBanners();
+
     const campaign = await prisma.broadcastCampaign.findFirst({
       where: { status: 'RUNNING' },
       orderBy: { createdAt: 'desc' },
@@ -109,7 +165,9 @@ async function tick() {
 
     const user = pending[0];
     const text = await renderTemplate(campaign.message, [user.name]);
-    const result = await sendMessage(user.wpNo, text, 'MANUAL', user.id, campaign.key);
+    const result = campaign.imageData
+      ? await sendImageMessage(user.wpNo, campaign.imageData, text, 'MANUAL', user.id, campaign.key)
+      : await sendMessage(user.wpNo, text, 'MANUAL', user.id, campaign.key);
 
     if (result.status === 'SENT') {
       if (campaign.consecutiveFails !== 0) {
@@ -185,12 +243,18 @@ async function getStatus() {
       remaining: pending.length,
       todayCount,
       inWindow: inSendWindow(campaign),
+      hasImage: !!campaign.imageData,
+      imageName: campaign.imageName,
     },
     whatsapp: getWhatsappStatus().status,
   };
 }
 
-async function start({ message, label, dailyCap }) {
+async function start({ message, label, dailyCap, imageBase64, imageName }) {
+  // validate banner before touching the DB
+  let imageData = null;
+  if (imageBase64) imageData = decodeAndValidateImage(imageBase64);
+
   const existing = await prisma.broadcastCampaign.findFirst({
     where: { status: { in: ['RUNNING', 'PAUSED'] } },
     orderBy: { createdAt: 'desc' },
@@ -207,9 +271,44 @@ async function start({ message, label, dailyCap }) {
       label: label || `Offer ${new Date().toLocaleDateString('en-IN')}`,
       message,
       dailyCap: dailyCap || DEFAULT_DAILY_CAP,
+      imageData,
+      imageName: imageData ? String(imageName || 'banner.jpg').slice(0, 200) : null,
     },
   });
   return campaign;
+}
+
+/* attach / replace / remove banner on the active (RUNNING/PAUSED) campaign */
+async function setBanner({ imageBase64, imageName, remove }) {
+  // validate input before touching the DB
+  const buf = remove ? null : decodeAndValidateImage(imageBase64);
+
+  const campaign = await prisma.broadcastCampaign.findFirst({
+    where: { status: { in: ['RUNNING', 'PAUSED'] } },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (!campaign) throw httpError(404, 'No active broadcast — start one first, or attach the banner when starting');
+
+  if (remove) {
+    await prisma.broadcastCampaign.update({
+      where: { id: campaign.id },
+      data: { imageData: null, imageName: null },
+    });
+    return { removed: true };
+  }
+
+  await prisma.broadcastCampaign.update({
+    where: { id: campaign.id },
+    data: { imageData: buf, imageName: String(imageName || 'banner.jpg').slice(0, 200) },
+  });
+  return { attached: true, imageName: String(imageName || 'banner.jpg').slice(0, 200) };
+}
+
+/* banner bytes for display (active campaign, else latest) */
+async function getBanner() {
+  const campaign = await activeCampaign();
+  if (!campaign || !campaign.imageData) return null;
+  return { buffer: campaign.imageData, name: campaign.imageName || 'banner.jpg' };
 }
 
 async function setStatus(action) {
@@ -234,4 +333,20 @@ async function setStatus(action) {
   return prisma.broadcastCampaign.update({ where: { id: campaign.id }, data });
 }
 
-module.exports = { startBroadcastLoop, tick, getStatus, start, setStatus, _internals: { istNow, istMidnightUtc, inSendWindow } };
+module.exports = {
+  startBroadcastLoop,
+  tick,
+  getStatus,
+  start,
+  setStatus,
+  setBanner,
+  getBanner,
+  _internals: {
+    istNow,
+    istMidnightUtc,
+    inSendWindow,
+    decodeAndValidateImage,
+    isBannerCleanupDue,
+    cleanupExpiredBanners,
+  },
+};
