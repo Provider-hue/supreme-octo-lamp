@@ -561,6 +561,8 @@ function clearCustomerForm(){
   document.getElementById('fService').value='';
   document.getElementById('fServiceGroup').style.display='';
   document.getElementById('fCustomService').value='';
+  document.getElementById('fDate').value=todayISO();
+}
 /* ---------- drip broadcast ---------- */
 let bcInited=false;
 async function bcInit(){
@@ -638,8 +640,6 @@ async function bcAction(action){
 }
 setInterval(()=>{if(document.getElementById('broadcast').classList.contains('active'))refreshBroadcast()},10000);
 
-document.getElementById('fDate').value=todayISO();
-}
 async function saveCustomer(){
   const wpNo=normPhone(document.getElementById('fWhatsapp').value);
   const name=document.getElementById('fName').value.trim();
