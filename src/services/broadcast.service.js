@@ -275,6 +275,14 @@ async function start({ message, label, dailyCap, imageBase64, imageName }) {
       imageName: imageData ? String(imageName || 'banner.jpg').slice(0, 200) : null,
     },
   });
+
+  // send-first flow: fire one message immediately instead of waiting for the
+  // next scheduled cycle; afterwards the loop keeps its wait → send rhythm.
+  // Same gates apply (window/cap/fails); ticking guard prevents double-fire.
+  setImmediate(() => {
+    tick().catch((e) => console.error('instant broadcast tick error', e?.message || e));
+  });
+
   return campaign;
 }
 

@@ -646,7 +646,7 @@ async function startBroadcast(){
     if(bcPendingBanner){body.imageBase64=bcPendingBanner.base64;body.imageName=bcPendingBanner.name}
     await api('/admin/broadcast',{method:'POST',body:JSON.stringify(body)});
     if(bcPendingBanner){bcPendingBanner=null;document.getElementById('bcBannerFile').value=''}
-    toast('Drip started — first message within 90 seconds');
+    toast('Drip started — first message sending now, then every 45–90s');
     refreshBroadcast();
   }catch(e){toast(e.message,true)}
   finally{btn.disabled=false}
@@ -1028,7 +1028,7 @@ async function startOfferDrip(){
     await api('/admin/broadcast',{method:'POST',body:JSON.stringify(body)});
     ofBannerClear();
     closeModal('offerModal');
-    toast('Offer update queued — first message within 90s');
+    toast('Offer started — first message sending now, then every 45–90s');
     show('broadcast',document.querySelectorAll('.nav button')[4]);
   }catch(e){
     if(e.message.includes('already active')){
