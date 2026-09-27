@@ -11,6 +11,11 @@ const createUserSchema = z.object({
   wpNo: z.string().regex(/^\+?[1-9]\d{6,14}$/, 'Invalid phone number (E.164)'),
   dob: dateSchema.optional(),
   gender: z.string().max(20).optional(),
+  // required: the front-desk form must record an explicit opt-in / opt-out choice
+  marketingOptIn: z.boolean({
+    required_error: 'marketingOptIn is required (true = agreed to offers, false = declined)',
+    invalid_type_error: 'marketingOptIn must be boolean',
+  }),
 });
 
 const updateUserSchema = z
@@ -91,8 +96,20 @@ async function createUser(req, res, next) {
         wpNo: parsed.wpNo,
         dob: parsed.dob ? new Date(parsed.dob) : null,
         gender: parsed.gender || null,
+        // explicit desk-side consent (decline stays plain no-consent — no fabricated opt-out)
+        ...(parsed.marketingOptIn
+          ? {
+              marketingOptIn: true,
+              marketingOptedInAt: new Date(),
+              marketingOptInSource: 'SALON_DESK',
+              consentVersion: 'v1',
+            }
+          : {}),
       },
     });
+    if (parsed.marketingOptIn) {
+      policy.audit('MARKETING_OPT_IN', { userId: user.id, source: 'SALON_DESK', actor: 'admin', context: 'customer_create' });
+    }
     return res.status(201).json(user);
   } catch (err) {
     return next(err);

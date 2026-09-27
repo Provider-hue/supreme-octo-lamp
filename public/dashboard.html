@@ -155,6 +155,18 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
       <div class="form-group"><label>Customer Name *</label><input id="fName" placeholder="Customer name"></div>
       <div class="form-group"><label>Date of Birth (for birthday wishes)</label><input id="fDob" type="date"></div>
       <div class="form-group"><label>Gender</label><select id="fGender"><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select></div>
+      <div class="form-group full" id="fConsentGroup">
+        <label>Promotional offers on WhatsApp *</label>
+        <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:4px">
+          <label style="font-weight:400;display:flex;gap:6px;align-items:center;cursor:pointer">
+            <input type="radio" name="fConsent" value="optin"> Yes — customer agreed to receive offers
+          </label>
+          <label style="font-weight:400;display:flex;gap:6px;align-items:center;cursor:pointer">
+            <input type="radio" name="fConsent" value="optout"> No — do not send offers
+          </label>
+        </div>
+        <small style="color:#888">Required — recorded with timestamp (source: front desk). Offer sends are skipped until "Yes".</small>
+      </div>
       <div class="form-group"><label>Service Category</label><select id="fCategory" onchange="onCategoryChange()"><option value="">Select category</option></select></div>
       <div class="form-group" id="fServiceGroup"><label>Service</label><select id="fService"></select></div>
       <div class="form-group full" id="fCustomServiceGroup"><label>Custom Service Name (optional — type to override the service above)</label><textarea id="fCustomService" rows="2" placeholder="e.g. Bridal Makeup, Face Pack with Massage..."></textarea></div>
@@ -513,6 +525,8 @@ function editCustomer(id){
   document.getElementById('fName').value=c.name;
   document.getElementById('fDob').value=c.dob?c.dob.slice(0,10):'';
   document.getElementById('fGender').value=c.gender||'';
+  // consent is view/manage-only here — required choice applies to NEW customers
+  document.getElementById('fConsentGroup').style.display='none';
 }
 async function viewHistory(id){
   const c=findUser(id);
@@ -588,6 +602,9 @@ function clearCustomerForm(){
   document.getElementById('fServiceGroup').style.display='';
   document.getElementById('fCustomService').value='';
   document.getElementById('fDate').value=todayISO();
+  // consent choice is required on every fresh Add — reset to unanswered
+  document.getElementById('fConsentGroup').style.display='';
+  document.querySelectorAll('input[name="fConsent"]').forEach(r=>{r.checked=false});
 }
 /* ---------- drip broadcast ---------- */
 let bcInited=false;
@@ -840,6 +857,12 @@ async function saveCustomer(){
 
   if(!wpNo||!name){toast('WhatsApp number and name are required.',true);return}
   if(category==='Custom'&&!customServiceName){toast('Please enter the service name.',true);return}
+  let consentChoice=null;
+  if(!editingUserId){
+    const checked=document.querySelector('input[name="fConsent"]:checked');
+    if(!checked){toast('Please choose whether the customer agreed to promotional offers.',true);return}
+    consentChoice=checked.value;
+  }
   const btn=document.getElementById('saveBtn');
   btn.disabled=true;btn.textContent='Saving...';
   try{
@@ -855,14 +878,16 @@ async function saveCustomer(){
       }
     }
     let user=null;
+    let dupExisting=false;
     if(editingUserId){
       user=await api('/users/'+editingUserId,{method:'PATCH',body:JSON.stringify({name,wpNo,gender:gender||null,...(dob?{dob}:{})})});
     }else{
       const existing=(await api('/users?search='+encodeURIComponent(wpNo))).find(u=>u.wpNo===wpNo);
       if(existing){
+        dupExisting=true;
         user=await api('/users/'+existing.id,{method:'PATCH',body:JSON.stringify({name,gender:gender||null,...(dob?{dob}:{})})});
       }else{
-        user=await api('/users',{method:'POST',body:JSON.stringify({name,wpNo,gender:gender||undefined,...(dob?{dob}:{})})});
+        user=await api('/users',{method:'POST',body:JSON.stringify({name,wpNo,gender:gender||undefined,...(dob?{dob}:{}) ,marketingOptIn:consentChoice==='optin'})});
       }
     }
     if(serviceId||priceRaw!==''||notes){
@@ -874,7 +899,7 @@ async function saveCustomer(){
         visitedAt:new Date(date+'T12:00:00').toISOString()
       })});
     }
-    toast(editingUserId?'Customer updated.':'Customer saved successfully.');
+    toast(editingUserId?'Customer updated.':dupExisting?'Customer already exists — updated, offer consent unchanged.':'Customer saved successfully.');
     clearCustomerForm();
     await loadAll();
     show('allCustomers',document.querySelectorAll('.nav button')[1]);
