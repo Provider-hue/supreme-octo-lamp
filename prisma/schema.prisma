@@ -19,6 +19,20 @@ model User {
   reengagementSent Boolean   @default(false)
   createdAt        DateTime  @default(now())
 
+  // ---- marketing consent (fail-closed: default = NO consent) ----
+  marketingOptIn        Boolean   @default(false)
+  marketingOptedInAt    DateTime?
+  marketingOptInSource  String?
+  marketingOptOutAt     DateTime?
+  marketingOptOutReason String?
+  consentVersion        String?   @default("v1")
+  // ---- suppression ----
+  marketingSuppressed   Boolean   @default(false)
+  marketingSuppressedAt DateTime?
+  suppressionReason     String?
+  // ---- frequency control ----
+  lastMarketingSentAt   DateTime?
+
   visits      Visit[]
   reviews     Review[]
   messageLogs MessageLog[]
@@ -71,6 +85,13 @@ enum MessageTrigger {
 enum MessageStatus {
   SENT
   FAILED
+  SKIPPED
+}
+
+enum MessageKind {
+  MARKETING
+  TRANSACTIONAL
+  CUSTOMER_INITIATED
 }
 
 model MessageLog {
@@ -79,20 +100,29 @@ model MessageLog {
   templateName      String
   triggerType       MessageTrigger
   status            MessageStatus
+  messageType       MessageKind    @default(TRANSACTIONAL)
   providerMessageId String?
-  errorMessage      String?
+  errorMessage      String? // on SKIPPED: policy reason (NO_MARKETING_CONSENT, ...)
   sentAt            DateTime       @default(now())
 
   user User @relation(fields: [userId], references: [id])
 }
 
 model MessageTemplate {
-  id        String   @id @default(cuid())
-  key       String   @unique
-  name      String
-  body      String
-  isSystem  Boolean  @default(false)
-  createdAt DateTime @default(now())
+  id           String   @id @default(cuid())
+  key          String   @unique
+  name         String
+  body         String
+  isSystem     Boolean  @default(false)
+  templateType String   @default("TRANSACTIONAL") // MARKETING | TRANSACTIONAL
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// small key/value app settings (e.g. marketingStatus: on|off)
+model AppSetting {
+  key       String   @id
+  value     String
   updatedAt DateTime @updatedAt
 }
 

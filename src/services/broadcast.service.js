@@ -1,5 +1,6 @@
 const { prisma } = require('../lib/prisma');
 const { sendMessage, sendImageMessage, renderTemplate, getStatus: getWhatsappStatus } = require('./whatsapp.service');
+const policy = require('./policy.service');
 
 /* Drip broadcast: 1 message per tick (45-90s jitter), daily cap, IST send window.
    Progress is derived from MessageLog rows keyed by campaign.key — survives restarts.
@@ -83,7 +84,8 @@ function inSendWindow(campaign) {
 }
 
 /* Active-first queue: most recent visitors first (never-visited last),
-   skipping users already SENT for this campaign or attempted twice. */
+   skipping users already SENT, already SKIP-recorded (policy) for this campaign,
+   or attempted twice. */
 async function buildQueue(key) {
   const users = await prisma.user.findMany({
     orderBy: [{ lastVisitAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
@@ -96,17 +98,20 @@ async function buildQueue(key) {
 
   const attempts = {};
   const sentSet = new Set();
-  const attemptedSet = new Set();
+  const skipSet = new Set();
   for (const l of logs) {
-    attempts[l.userId] = (attempts[l.userId] || 0) + 1;
-    attemptedSet.add(l.userId);
+    if (l.status === 'SKIPPED') {
+      skipSet.add(l.userId); // policy skip → not retried this campaign
+      continue;
+    }
+    attempts[l.userId] = (attempts[l.userId] || 0) + 1; // SENT or FAILED = real attempt
     if (l.status === 'SENT') sentSet.add(l.userId);
   }
 
   const pending = users.filter(
-    (u) => u.wpNo && !sentSet.has(u.id) && (attempts[u.id] || 0) < MAX_ATTEMPTS_PER_USER
+    (u) => u.wpNo && !sentSet.has(u.id) && !skipSet.has(u.id) && (attempts[u.id] || 0) < MAX_ATTEMPTS_PER_USER
   );
-  return { pending, audience: users.length, sentCount: sentSet.size, attemptedCount: attemptedSet.size };
+  return { pending, audience: users.length, sentCount: sentSet.size, skippedCount: skipSet.size };
 }
 
 async function activeCampaign() {
@@ -149,8 +154,13 @@ async function tick() {
       return { skipped: true, reason: 'auto-paused', id: campaign.id };
     }
 
+    // daily cap counts real transport attempts only — policy SKIPPED rows don't count
     const todayCount = await prisma.messageLog.count({
-      where: { templateName: campaign.key, sentAt: { gte: istMidnightUtc() } },
+      where: {
+        templateName: campaign.key,
+        status: { in: ['SENT', 'FAILED'] },
+        sentAt: { gte: istMidnightUtc() },
+      },
     });
     if (todayCount >= campaign.dailyCap) return { skipped: true, reason: 'daily-cap' };
 
@@ -165,9 +175,10 @@ async function tick() {
 
     const user = pending[0];
     const text = await renderTemplate(campaign.message, [user.name]);
+    const opts = { triggerType: 'MANUAL', userId: user.id, templateName: campaign.key, messageType: 'MARKETING' };
     const result = campaign.imageData
-      ? await sendImageMessage(user.wpNo, campaign.imageData, text, 'MANUAL', user.id, campaign.key)
-      : await sendMessage(user.wpNo, text, 'MANUAL', user.id, campaign.key);
+      ? await sendImageMessage(user.wpNo, campaign.imageData, text, opts)
+      : await sendMessage(user.wpNo, text, opts);
 
     if (result.status === 'SENT') {
       if (campaign.consecutiveFails !== 0) {
@@ -217,13 +228,65 @@ function startBroadcastLoop() {
 }
 
 /* ---------- admin API helpers ---------- */
+/* Fan-out: evaluate intrinsic policy (consent/suppression/number/frequency) for the
+   whole audience once at campaign start → durable SKIPPED records with reasons.
+   Transient checks (kill switches, connection, campaign state) stay send-time. */
+async function writeCampaignSkips(campaign) {
+  try {
+    const users = await prisma.user.findMany({
+      select: { id: true, wpNo: true, marketingOptIn: true, marketingOptOutAt: true, marketingSuppressed: true, lastMarketingSentAt: true },
+    });
+    const counts = await policy.getMarketingCounts30d(users.map((u) => u.id));
+    const existing = await prisma.messageLog.findMany({
+      where: { templateName: campaign.key, status: 'SKIPPED' },
+      select: { userId: true },
+    });
+    const already = new Set(existing.map((r) => r.userId));
+    let skipped = 0;
+    const byReason = {};
+    for (const u of users) {
+      if (already.has(u.id)) continue;
+      // no prior sends on healthy query → 0; DB-error sentinel (-1) stays and blocks
+      const count30d = counts[u.id] === undefined ? 0 : counts[u.id];
+      const v = policy.evaluateMarketing({ user: u, campaign: null, marketing30d: count30d });
+      if (!v.allowed && policy.isPermanentReason(v.reason)) {
+        await prisma.messageLog.create({
+          data: {
+            userId: u.id,
+            templateName: campaign.key,
+            triggerType: 'MANUAL',
+            status: 'SKIPPED',
+            messageType: 'MARKETING',
+            errorMessage: v.reason,
+          },
+        });
+        skipped += 1;
+        byReason[v.reason] = (byReason[v.reason] || 0) + 1;
+      }
+    }
+    if (skipped) policy.audit('CAMPAIGN_FANOUT_SKIPPED', { campaign: campaign.key, skipped, byReason });
+    return { skipped, byReason };
+  } catch (e) {
+    // send-time gate still fail-closes per message
+    console.error('campaign fan-out evaluation failed', e?.message || e);
+    return { skipped: 0, error: true };
+  }
+}
+
 async function getStatus() {
   const campaign = await activeCampaign();
-  if (!campaign) return { campaign: null, whatsapp: getWhatsappStatus().status };
+  const marketingOn = await policy.isMarketingGloballyOn().catch(() => false);
+  const whatsappState = {
+    whatsapp: getWhatsappStatus().status,
+    marketing: marketingOn ? 'on' : 'off',
+    marketingEnv: policy.isMarketingEnvOn() ? 'on' : 'off',
+    messaging: String(process.env.MESSAGING_STATUS ?? '1').trim() !== '0' ? 'on' : 'off',
+  };
+  if (!campaign) return { campaign: null, ...whatsappState };
 
-  const { audience, sentCount, pending } = await buildQueue(campaign.key);
+  const { audience, sentCount, pending, skippedCount } = await buildQueue(campaign.key);
   const todayCount = await prisma.messageLog.count({
-    where: { templateName: campaign.key, sentAt: { gte: istMidnightUtc() } },
+    where: { templateName: campaign.key, status: { in: ['SENT', 'FAILED'] }, sentAt: { gte: istMidnightUtc() } },
   });
 
   return {
@@ -240,13 +303,14 @@ async function getStatus() {
       completedAt: campaign.completedAt,
       audience,
       sent: sentCount,
+      skipped: skippedCount,
       remaining: pending.length,
       todayCount,
       inWindow: inSendWindow(campaign),
       hasImage: !!campaign.imageData,
       imageName: campaign.imageName,
     },
-    whatsapp: getWhatsappStatus().status,
+    ...whatsappState,
   };
 }
 
@@ -275,6 +339,10 @@ async function start({ message, label, dailyCap, imageBase64, imageName }) {
       imageName: imageData ? String(imageName || 'banner.jpg').slice(0, 200) : null,
     },
   });
+
+  // consent fan-out FIRST: pre-record policy skips for the whole audience so the
+  // drip only iterates eligible customers (send-time gate re-checks everything).
+  await writeCampaignSkips(campaign);
 
   // send-first flow: fire one message immediately instead of waiting for the
   // next scheduled cycle; afterwards the loop keeps its wait → send rhythm.
@@ -356,5 +424,7 @@ module.exports = {
     decodeAndValidateImage,
     isBannerCleanupDue,
     cleanupExpiredBanners,
+    writeCampaignSkips,
+    buildQueue,
   },
 };

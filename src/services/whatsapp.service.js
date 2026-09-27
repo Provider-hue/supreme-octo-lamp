@@ -3,6 +3,7 @@ const fs = require('fs');
 const QRCode = require('qrcode');
 const pino = require('pino');
 const { prisma } = require('../lib/prisma');
+const policy = require('./policy.service');
 const {
   default: makeWASocket,
   useMultiFileAuthState,
@@ -21,6 +22,31 @@ const SEND_DELAY_MS = parseInt(process.env.WA_SEND_DELAY_MS || '2500', 10);
 // Global messaging kill-switch: MESSAGING_STATUS=1 (default) on, 0 = block all sends
 function isMessagingOn() {
   return String(process.env.MESSAGING_STATUS ?? '1').trim() !== '0';
+}
+
+/* ---------- message classification ----------
+   Every send must declare a type; unknown/missing type is BLOCKED in deliver().
+   System templates are classified explicitly here (content-based, not key-based):
+   birthday/reengagement contain offers → MARKETING; thank-yous are service msgs. */
+const MESSAGE_TYPES = new Set(['MARKETING', 'TRANSACTIONAL', 'CUSTOMER_INITIATED']);
+
+const SYSTEM_TEMPLATE_TYPES = {
+  birthday_wish: 'MARKETING', // builtin body includes a discount offer
+  reengagement_nudge: 'MARKETING', // win-back promo
+  default_offer: 'MARKETING',
+  thank_you: 'TRANSACTIONAL',
+  thank_you_review: 'TRANSACTIONAL',
+};
+
+async function resolveTemplateType(templateName) {
+  if (SYSTEM_TEMPLATE_TYPES[templateName]) return SYSTEM_TEMPLATE_TYPES[templateName];
+  try {
+    const t = await prisma.messageTemplate.findUnique({ where: { key: templateName } });
+    if (t && (t.templateType === 'MARKETING' || t.templateType === 'TRANSACTIONAL')) return t.templateType;
+  } catch (_) {
+    /* fall through → null (caller must declare type explicitly) */
+  }
+  return null;
 }
 
 let sock = null;
@@ -270,14 +296,71 @@ async function processQueue() {
 }
 
 /* ---------- public API ---------- */
-async function deliver(toNumber, makePayload, triggerType = 'MANUAL', userId = null, templateName = 'custom') {
-  let statusOut = 'FAILED';
-  let providerMessageId = null;
-  let errorMessage = null;
+async function logMessage({ userId, templateName, triggerType, status, messageType, providerMessageId, errorMessage }) {
+  if (!userId) return;
+  try {
+    await prisma.messageLog.create({
+      data: {
+        userId,
+        templateName: String(templateName).slice(0, 100),
+        triggerType,
+        status,
+        messageType: messageType || 'TRANSACTIONAL',
+        providerMessageId,
+        errorMessage,
+      },
+    });
+  } catch (logErr) {
+    console.error('Failed to write MessageLog', logErr);
+  }
+}
 
+/* Single outbound chokepoint.
+   Order: type required → MESSAGING kill switch → (MARKETING: marketing switch +
+   central consent gate, fail closed) → connection → queue → MessageLog. */
+async function deliver(toNumber, makePayload, opts = {}) {
+  const { triggerType = 'MANUAL', userId = null, templateName = 'custom', messageType = null } = opts;
+
+  // 1. unknown/missing type → BLOCK (never guess)
+  if (!MESSAGE_TYPES.has(messageType)) {
+    console.error(`Blocked outbound: missing/unknown messageType (trigger=${triggerType}, template=${String(templateName).slice(0, 40)})`);
+    return { status: 'SKIPPED', providerMessageId: null, errorMessage: policy.REASON.UNKNOWN_MESSAGE_TYPE };
+  }
+
+  // 2. global kill switch (all message types)
   if (!isMessagingOn()) {
     return { status: 'SKIPPED', providerMessageId: null, errorMessage: 'Messaging is off (MESSAGING_STATUS=0)' };
   }
+
+  // 3. MARKETING → central policy gate (consent/suppression/frequency), FAIL CLOSED
+  if (messageType === 'MARKETING') {
+    if (!(await policy.isMarketingGloballyOn())) {
+      return { status: 'SKIPPED', providerMessageId: null, errorMessage: 'Marketing is off (MARKETING_STATUS=0)' };
+    }
+    if (!userId) {
+      return { status: 'SKIPPED', providerMessageId: null, errorMessage: policy.REASON.INVALID_RECIPIENT };
+    }
+    let user;
+    try {
+      user = await prisma.user.findUnique({ where: { id: userId } });
+    } catch (e) {
+      // consent lookup failed → DO NOT SEND
+      console.error('policy user lookup failed (fail-closed)', e?.message || e);
+      return { status: 'SKIPPED', providerMessageId: null, errorMessage: policy.REASON.POLICY_EVALUATION_FAILED };
+    }
+    const verdict = await policy.evaluateMarketingForUser(user, null);
+    if (!verdict.allowed) {
+      if (policy.isPermanentReason(verdict.reason)) {
+        await logMessage({ userId, templateName, triggerType, status: 'SKIPPED', messageType: 'MARKETING', errorMessage: verdict.reason });
+        policy.audit('MARKETING_SEND_BLOCKED', { userId, reason: verdict.reason, template: String(templateName).slice(0, 60) });
+      }
+      return { status: 'SKIPPED', providerMessageId: null, errorMessage: verdict.reason };
+    }
+  }
+
+  let statusOut = 'FAILED';
+  let providerMessageId = null;
+  let errorMessage = null;
 
   try {
     const jid = toJid(toNumber);
@@ -299,50 +382,57 @@ async function deliver(toNumber, makePayload, triggerType = 'MANUAL', userId = n
     errorMessage = err.message || 'Unknown error';
   }
 
-  if (userId) {
+  // marketing SENT → record for per-customer frequency control
+  if (messageType === 'MARKETING' && statusOut === 'SENT' && userId) {
     try {
-      await prisma.messageLog.create({
-        data: {
-          userId,
-          templateName: String(templateName).slice(0, 100),
-          triggerType,
-          status: statusOut,
-          providerMessageId,
-          errorMessage,
-        },
-      });
-    } catch (logErr) {
-      console.error('Failed to write MessageLog', logErr);
+      await prisma.user.update({ where: { id: userId }, data: { lastMarketingSentAt: new Date() } });
+    } catch (_) {
+      /* frequency anchor update is best-effort; gate still fail-closes next time */
     }
+    policy.audit('MARKETING_SEND_ALLOWED', { userId, template: String(templateName).slice(0, 60) });
   }
+
+  await logMessage({ userId, templateName, triggerType, status: statusOut, messageType, providerMessageId, errorMessage });
 
   return { status: statusOut, providerMessageId, errorMessage };
 }
 
-async function sendMessage(toNumber, text, triggerType = 'MANUAL', userId = null, templateName = 'custom') {
-  return deliver(toNumber, () => ({ text }), triggerType, userId, templateName);
+async function sendMessage(toNumber, text, opts = {}) {
+  return deliver(toNumber, () => ({ text }), opts);
 }
 
-async function sendImageMessage(toNumber, imageBuffer, caption, triggerType = 'MANUAL', userId = null, templateName = 'custom') {
-  return deliver(toNumber, () => ({ image: imageBuffer, text: caption || '' }), triggerType, userId, templateName);
+async function sendImageMessage(toNumber, imageBuffer, caption, opts = {}) {
+  return deliver(toNumber, () => ({ image: imageBuffer, text: caption || '' }), opts);
 }
 
-async function sendTemplateMessage(toNumber, templateName, params = [], triggerType = 'MANUAL', userId = null) {
+async function sendTemplateMessage(toNumber, templateName, params = [], opts = {}) {
   const text = await renderTemplate(templateName, params);
-  return sendMessage(toNumber, text, triggerType, userId, templateName);
+  const messageType = opts.messageType || (await resolveTemplateType(templateName));
+  return deliver(toNumber, () => ({ text }), {
+    ...opts,
+    templateName: opts.templateName || templateName,
+    messageType,
+  });
 }
 
 async function sendBirthdayWish(user) {
-  return sendTemplateMessage(user.wpNo, 'birthday_wish', [user.name], 'BIRTHDAY_AUTO', user.id);
+  // birthday builtin contains an offer → resolved MARKETING → requires consent
+  return sendTemplateMessage(user.wpNo, 'birthday_wish', [user.name], { triggerType: 'BIRTHDAY_AUTO', userId: user.id });
 }
 
 async function sendReengagement(user) {
-  return sendTemplateMessage(user.wpNo, 'reengagement_nudge', [user.name], 'REENGAGEMENT_AUTO', user.id);
+  return sendTemplateMessage(user.wpNo, 'reengagement_nudge', [user.name], { triggerType: 'REENGAGEMENT_AUTO', userId: user.id });
 }
 
 async function sendThankYou(user, serviceName, visitCount = 1) {
   const tpl = visitCount > 0 && visitCount % 3 === 0 ? 'thank_you_review' : 'thank_you';
-  return sendTemplateMessage(user.wpNo, tpl, [user.name, serviceName || 'service'], 'THANK_YOU_AUTO', user.id);
+  return sendTemplateMessage(user.wpNo, tpl, [user.name, serviceName || 'service'], { triggerType: 'THANK_YOU_AUTO', userId: user.id });
+}
+
+/* test-only: inject a fake connected socket so gate logic runs without Baileys */
+function __testInject(sockObj, state) {
+  sock = sockObj;
+  status = state;
 }
 
 function getStatus() {
@@ -381,13 +471,16 @@ module.exports = {
   sendBirthdayWish,
   sendReengagement,
   sendThankYou,
+  renderTemplate,
+  resolveTemplateType,
+  MESSAGE_TYPES,
   getStatus,
   getQR,
   connect,
   disconnect,
-  renderTemplate,
   fmtOfferDate,
   SALON_NAME,
   OFFER_DETAILS,
   BOOKING_NOTE,
+  __testInject,
 };

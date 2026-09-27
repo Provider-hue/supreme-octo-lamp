@@ -1,7 +1,10 @@
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
+const policy = require('../services/policy.service');
 
 const dateSchema = z.string().refine((v) => !isNaN(Date.parse(v)), 'must be a valid ISO date');
+
+const CONSENT_SOURCES = ['WEBSITE', 'SALON_DESK', 'QR_CODE', 'ADMIN', 'IMPORT', 'WHATSAPP', 'OTHER'];
 
 const createUserSchema = z.object({
   name: z.string().min(1, 'name is required').max(200),
@@ -144,4 +147,75 @@ async function deleteUser(req, res, next) {
   }
 }
 
-module.exports = { listUsers, createUser, getUser, updateUser, deleteUser };
+/* ---------- marketing consent (POST-only, JWT-protected) ---------- */
+const consentSchema = z.object({
+  marketingOptIn: z.boolean(),
+  source: z.enum(CONSENT_SOURCES).optional().default('ADMIN'),
+  consentVersion: z.string().max(20).optional(),
+  reason: z.string().max(200).optional(),
+});
+
+function consentData(parsed) {
+  if (parsed.marketingOptIn) {
+    return {
+      marketingOptIn: true,
+      marketingOptedInAt: new Date(),
+      marketingOptInSource: parsed.source,
+      consentVersion: parsed.consentVersion || 'v1',
+      marketingOptOutAt: null,
+      marketingOptOutReason: null,
+    };
+  }
+  return {
+    marketingOptIn: false,
+    marketingOptOutAt: new Date(),
+    marketingOptOutReason: parsed.reason || 'ADMIN',
+  };
+}
+
+async function setConsent(req, res, next) {
+  try {
+    const parsed = consentSchema.parse(req.body);
+    const user = await prisma.user.findUnique({ where: { id: req.params.id } });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    const updated = await prisma.user.update({ where: { id: user.id }, data: consentData(parsed) });
+    policy.audit(parsed.marketingOptIn ? 'MARKETING_OPT_IN' : 'MARKETING_OPT_OUT', {
+      userId: user.id,
+      source: parsed.source,
+      actor: 'admin',
+    });
+    return res.json(updated);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+const bulkConsentSchema = z.object({
+  marketingOptIn: z.boolean(),
+  source: z.enum(CONSENT_SOURCES).optional(),
+  userIds: z.array(z.string().min(1)).optional(), // omit = ALL customers
+  consentVersion: z.string().max(20).optional(),
+  reason: z.string().max(200).optional(),
+});
+
+async function bulkConsent(req, res, next) {
+  try {
+    const parsed = bulkConsentSchema.parse(req.body);
+    const where = parsed.userIds && parsed.userIds.length ? { id: { in: parsed.userIds } } : {};
+    // bulk opt-in is an explicit admin action (Q1-A) — source recorded, never silent
+    const data = consentData({ ...parsed, source: parsed.source || 'SALON_DESK' });
+    const result = await prisma.user.updateMany({ where, data });
+    policy.audit(parsed.marketingOptIn ? 'MARKETING_OPT_IN' : 'MARKETING_OPT_OUT', {
+      count: result.count,
+      source: data.marketingOptInSource || 'ADMIN',
+      actor: 'admin',
+      scope: parsed.userIds && parsed.userIds.length ? 'selected' : 'all',
+    });
+    return res.json({ updated: result.count, marketingOptIn: parsed.marketingOptIn });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = { listUsers, createUser, getUser, updateUser, deleteUser, setConsent, bulkConsent };

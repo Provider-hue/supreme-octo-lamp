@@ -186,6 +186,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
         <h3>Message Template</h3>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="primary" onclick="openOfferModal()">&#128228; Send Offer Update</button>
+          <button class="secondary" onclick="bulkOptIn()">&#10003; Mark all agreed to offers</button>
           <button class="secondary" onclick="openTemplateModal()">+ New Template</button>
           <button class="secondary" onclick="openBulkMessage()">Edit / Save As</button>
         </div>
@@ -194,6 +195,14 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
         <select id="manageTemplatePick" onchange="onTemplatePick()" style="width:100%;max-width:420px">
           <option value="">— Select a template —</option>
         </select>
+      </div>
+      <div style="margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <label for="manageType" style="font-size:13px;font-weight:600">Message type:</label>
+        <select id="manageType" onchange="manageTypeChanged()" style="max-width:320px">
+          <option value="TRANSACTIONAL">Transactional — replies, appointments, service notes</option>
+          <option value="MARKETING">Marketing — offers &amp; promotions (needs consent)</option>
+        </select>
+        <span id="manageTypeHint" style="font-size:12px;color:#888">No consent check for transactional.</span>
       </div>
       <textarea id="manageMessage" class="message-box" rows="7" style="width:100%;resize:vertical;font:inherit;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff" oninput="previewManageMessage()">Hello {name} 👋
 
@@ -603,7 +612,18 @@ async function refreshBroadcast(){
     renderBroadcast(s);
   }catch(e){box.innerHTML='<span style="color:#a84b4b">'+esc(e.message)+'</span>'}
 }
+let bcLastStatus=null;
+async function toggleMarketingTurn(){
+  const on=bcLastStatus&&bcLastStatus.marketing==='on';
+  if(on&&!confirm('Stop ALL promotional offers immediately? Replies & appointments are unaffected.'))return;
+  try{
+    await api('/whatsapp/marketing/'+(on?'disable':'enable'),{method:'POST'});
+    toast(on?'Promotional sends stopped':'Promotional sends resumed');
+    refreshBroadcast();
+  }catch(e){toast(e.message,true)}
+}
 function renderBroadcast(s){
+  bcLastStatus=s;
   const pill=document.getElementById('bcPill');
   const c=s.campaign;
   const active=c&&['RUNNING','PAUSED'].includes(c.status);
@@ -618,14 +638,23 @@ function renderBroadcast(s){
   document.getElementById('bcStopBtn').style.display=active?'':'none';
   bcRenderBanner(c);
 
+  const promoOn=s.marketing==='on';
+  const promoLine=`
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+      <div>Promotional sends: <b style="color:${promoOn?'#47734b':'#a84b4b'}">${promoOn?'ON':'OFF'}</b></div>
+      <button class="small-btn" onclick="toggleMarketingTurn()">${promoOn?'&#9208; Stop promotional sends':'&#9654; Resume promotional sends'}</button>
+      <span style="font-size:12px;color:#888">Offers only — replies/appointments unaffected${s.messaging==='off'?' | ⚠ MESSAGING_STATUS=0 (everything off)':''}</span>
+    </div>`;
+
   const box=document.getElementById('bcStatus');
-  if(!c){box.innerHTML='<div style="color:#888">No broadcast yet. Write a message below and hit Start.</div>';return}
+  if(!c){box.innerHTML=promoLine+'<div style="color:#888">No broadcast yet. Write a message below and hit Start.</div>';return}
   const pct=c.audience?Math.min(100,Math.round(c.sent/c.audience*100)):0;
   const waOk=s.whatsapp==='connected';
-  box.innerHTML=`
+  box.innerHTML=promoLine+`
     <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px">
       <div><b>${c.sent}</b> sent</div>
       <div><b>${c.remaining}</b> remaining</div>
+      <div><b>${c.skipped||0}</b> skipped (consent)</div>
       <div><b>${c.todayCount}/${c.dailyCap}</b> today</div>
       <div><b>${c.audience}</b> customers</div>
       <div>Window <b>${String(c.startHourIST).padStart(2,'0')}:00–${String(c.endHourIST).padStart(2,'0')}:00 IST</b></div>
@@ -980,13 +1009,38 @@ async function deleteTemplate(id){
   }catch(e){toast(e.message,true)}
 }
 
+function consentBadge(c){
+  if(c.marketingSuppressed)return '<span style="color:#a84b4b" title="Admin suppression — consent toggle will not send">&#128683; suppressed</span>';
+  if(c.marketingOptOutAt)return '<span style="color:#a84b4b">✖ opted out</span>';
+  if(c.marketingOptIn)return '<span style="color:#47734b">✔ opted-in</span>';
+  return '<span style="color:#999">&#9675; no consent</span>';
+}
+async function toggleConsent(id,currentlyIn){
+  const next=!currentlyIn;
+  if(!next&&!confirm('Mark this customer as OPTED OUT of promotional offers?'))return;
+  try{
+    const u=await api('/users/'+id+'/consent',{method:'POST',body:JSON.stringify({marketingOptIn:next,source:'ADMIN'})});
+    toast(next?'Customer opted in to promotional offers':'Customer opted out of promotional offers');
+    allUsers=allUsers.map(x=>x.id===id?{...x,...u}:x);
+    renderManage();
+  }catch(e){toast(e.message,true)}
+}
+async function bulkOptIn(){
+  if(!confirm('Mark ALL customers as having agreed to receive promotional offers? (source: SALON_DESK)'))return;
+  try{
+    const r=await api('/users/bulk-consent',{method:'POST',body:JSON.stringify({marketingOptIn:true,source:'SALON_DESK'})});
+    toast('Opted in '+r.updated+' customers — promotional sends now allowed');
+    await loadManage();
+  }catch(e){toast(e.message,true)}
+}
 function renderManage(){
   const box=document.getElementById('manageTable');
   if(!allUsers.length){box.innerHTML='<div class="empty">No customers match this audience.</div>';return}
-  box.innerHTML=`<table><thead><tr><th>CUSTOMER</th><th>WHATSAPP</th><th>LAST VISIT</th><th>DAYS SINCE</th><th>ACTION</th></tr></thead><tbody>${allUsers.map(c=>{
+  box.innerHTML=`<table><thead><tr><th>CUSTOMER</th><th>WHATSAPP</th><th>LAST VISIT</th><th>DAYS SINCE</th><th>OFFERS</th><th>ACTION</th></tr></thead><tbody>${allUsers.map(c=>{
     const last=(c.visits||[])[0];
     const ds=last?daysSince(last.visitedAt):'Never';
-    return `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.wpNo)}</td><td>${last?fmtDate(last.visitedAt):'Never'}</td><td>${typeof ds==='number'?ds:'-'}</td><td><button class="small-btn wa" onclick="sendWhatsApp('${c.id}')">Send WhatsApp</button></td></tr>`;
+    const canToggle=!c.marketingSuppressed;
+    return `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.wpNo)}</td><td>${last?fmtDate(last.visitedAt):'Never'}</td><td>${typeof ds==='number'?ds:'-'}</td><td>${consentBadge(c)}</td><td style="display:flex;gap:6px;flex-wrap:wrap"><button class="small-btn wa" onclick="sendWhatsApp('${c.id}')">Send WhatsApp</button>${canToggle?`<button class="small-btn" onclick="toggleConsent('${c.id}',${!!c.marketingOptIn})">${c.marketingOptIn?'Opt out':'Opt in'}</button>`:''}</td></tr>`;
   }).join('')}</tbody></table>`;
 }
 function currentUser(id){return findUser(id)||allUsers.find(x=>x.id===id)}
@@ -995,12 +1049,36 @@ function renderMessage(name){
   const c=allUsers.find(u=>u.name===name)||{name};
   return fillTpl(tpl,c);
 }
+function manageTypeChanged(){
+  const t=document.getElementById('manageType').value;
+  document.getElementById('manageTypeHint').textContent=
+    t==='MARKETING'?'Runs the consent gate — non-consenting customers are skipped with a reason.'
+    :'No consent check for transactional.';
+}
+function consentReasonText(reason){
+  const m={
+    NO_MARKETING_CONSENT:'Blocked — customer has not agreed to promotional offers',
+    MARKETING_OPTED_OUT:'Blocked — customer opted out of promotional offers',
+    CUSTOMER_SUPPRESSED:'Blocked — customer is suppressed by the admin',
+    FREQUENCY_LIMIT:'Blocked — promo frequency limit reached (4 per 30 days)',
+    INVALID_RECIPIENT:'Blocked — invalid or missing WhatsApp number',
+    POLICY_EVALUATION_FAILED:'Blocked — consent check failed (fail-closed)',
+    MARKETING_DISABLED:'Blocked — promotional sends are switched off (MARKETING_STATUS)',
+    'Marketing is off (MARKETING_STATUS=0)':'Blocked — promotional sends are switched off (MARKETING_STATUS)',
+    CAMPAIGN_DISABLED:'Blocked — campaign is not running',
+    UNKNOWN_MESSAGE_TYPE:'Blocked — missing/unknown message type',
+    MESSAGING_DISABLED:'Messaging is off (MESSAGING_STATUS=0) — message not sent',
+  };
+  return m[reason]||('Blocked: '+reason);
+}
 async function sendWhatsApp(id){
   const c=currentUser(id);if(!c)return;
   const text=fillTpl(document.getElementById('manageMessage').value,c);
+  const messageType=(document.getElementById('manageType')||{}).value||'TRANSACTIONAL';
   try{
-    const r=await api('/admin/send-wp-message',{method:'POST',body:JSON.stringify({userIds:[id],text})});
-    if(r.skipped>0)toast('Messaging is off (MESSAGING_STATUS=0) — message not sent',true);
+    const r=await api('/admin/send-wp-message',{method:'POST',body:JSON.stringify({userIds:[id],text,messageType})});
+    if(r.sent===false){toast(consentReasonText(r.reason),true);return}
+    if(r.skipped>0)toast(consentReasonText((r.results&&r.results[0]&&r.results[0].reason)||'MESSAGING_DISABLED'),true);
     else if(r.failed>0)toast('Send failed — is the bot connected? Open /whatsapp',true);
     else toast('WhatsApp sent to '+c.name,true);
   }catch(e){toast(e.message,true)}
