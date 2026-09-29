@@ -94,6 +94,9 @@ enum MessageKind {
   CUSTOMER_INITIATED
 }
 
+// WARNING: database is managed as schema.prisma + supabase/*.sql records.
+// NEVER run `prisma db push` / `prisma migrate dev` — they drop the partial
+// unique index below (double-send protection), which Prisma cannot represent.
 model MessageLog {
   id                String         @id @default(cuid())
   userId            String
@@ -106,6 +109,9 @@ model MessageLog {
   sentAt            DateTime       @default(now())
 
   user User @relation(fields: [userId], references: [id])
+  // NOTE: partial unique index "MessageLog_campaign_user_sent_unique"
+  // (templateName, userId) WHERE status='SENT' AND templateName LIKE 'bc\_%'
+  // exists only in the database (see supabase/add_broadcast.sql) — keep it.
 }
 
 model MessageTemplate {
@@ -147,4 +153,6 @@ model BroadcastCampaign {
   completedAt      DateTime?
   imageData        Bytes? // optional banner (JPEG/PNG), auto-deleted 24h after terminal status
   imageName        String?
+
+  @@index([status])
 }

@@ -9,7 +9,6 @@
     "dev": "node server.js",
     "postinstall": "prisma generate",
     "build": "prisma generate",
-    "migrate": "prisma migrate dev",
     "generate": "prisma generate",
     "studio": "prisma studio"
   },

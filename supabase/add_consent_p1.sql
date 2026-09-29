@@ -41,6 +41,39 @@ CREATE UNIQUE INDEX IF NOT EXISTS "MessageLog_campaign_user_sent_unique"
   ON "MessageLog"("templateName", "userId")
   WHERE "status" = 'SENT' AND "templateName" LIKE 'bc\_%';
 
+-- 7. MessageKind enum (2026-09-27 fix): P1 DDL created messageType as TEXT while
+--    prisma/schema.prisma declares enum MessageKind -> every Prisma query cast to
+--    "public.MessageKind" failed with 42704, fail-closed gate blocked all sends.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'MessageKind') THEN
+    EXECUTE 'CREATE TYPE "MessageKind" AS ENUM (''MARKETING'',''TRANSACTIONAL'',''CUSTOMER_INITIATED'')';
+  END IF;
+END $$;
+
+ALTER TABLE "MessageLog" ALTER COLUMN "messageType" DROP DEFAULT;
+ALTER TABLE "MessageLog" ALTER COLUMN "messageType" TYPE "MessageKind" USING "messageType"::"MessageKind";
+ALTER TABLE "MessageLog" ALTER COLUMN "messageType" SET DEFAULT 'TRANSACTIONAL'::"MessageKind";
+
 -- Verify:
 -- SELECT column_name FROM information_schema.columns WHERE table_name='User' AND column_name LIKE 'marketing%';
 -- SELECT indexname FROM pg_indexes WHERE tablename='MessageLog';
+-- SELECT count(*) FROM "MessageLog" WHERE "messageType" = 'MARKETING'::"MessageKind";
+
+-- =====================================================================
+-- 8. PRESENTATION AUDIT (2026-09-29) — verification record, no new drift
+-- =====================================================================
+-- Verified DB <-> prisma/schema.prisma: all 8 tables/columns/types/nullability/
+-- defaults match; enums MessageTrigger/MessageStatus/MessageKind/BroadcastStatus
+-- values identical; PKs, FKs (RESTRICT/SET NULL), uniques (User.wpNo,
+-- MessageTemplate.key, BroadcastCampaign.key) present; partial unique index
+-- MessageLog_campaign_user_sent_unique intact; BroadcastCampaign_status_idx intact.
+-- NEVER run `prisma db push`/`prisma migrate dev` (drops partial index; the
+-- unused npm "migrate" script was removed from package.json).
+-- RLS: all 8 tables ENABLE RLS with no policies (deny-all to anon/authenticated;
+-- app connects as postgres which has BYPASSRLS). AppSetting RLS was missing and
+-- is now enabled above this record's original DDL (fix applied via MCP).
+-- Env: see .env.example (P1 keys MARKETING_STATUS/MESSAGING_STATUS/
+-- MARKETING_MIN_INTERVAL_HOURS/MARKETING_MAX_MESSAGES_30D/BROADCAST_DAILY_CAP added).
+-- Marketing toggle state at audit: AppSetting.marketingStatus = 'on'.
+ALTER TABLE "AppSetting" ENABLE ROW LEVEL SECURITY;
