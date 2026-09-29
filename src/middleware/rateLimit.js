@@ -1,27 +1,32 @@
-const attempts = new Map();
+/* factory: each limiter gets its own attempt map so a burst of failed
+   credential changes never locks the login page (and vice versa) */
+function makeRateLimiter(maxAttempts) {
+  const attempts = new Map();
+  return (req, res, next) => {
+    const key = req.ip || req.headers['x-forwarded-for'] || 'unknown';
+    const now = Date.now();
+    const windowMs = 15 * 60 * 1000; // 15 minutes
 
-function loginRateLimiter(req, res, next) {
-  const key = req.ip || req.headers['x-forwarded-for'] || 'unknown';
-  const now = Date.now();
-  const windowMs = 15 * 60 * 1000; // 15 minutes
-  const maxAttempts = 5;
+    const entry = attempts.get(key);
 
-  const entry = attempts.get(key);
+    if (!entry || entry.resetAt < now) {
+      attempts.set(key, { count: 1, resetAt: now + windowMs });
+      return next();
+    }
 
-  if (!entry || entry.resetAt < now) {
-    attempts.set(key, { count: 1, resetAt: now + windowMs });
+    entry.count += 1;
+
+    if (entry.count > maxAttempts) {
+      return res
+        .status(429)
+        .json({ error: 'Too many attempts, please try again later' });
+    }
+
     return next();
-  }
-
-  entry.count += 1;
-
-  if (entry.count > maxAttempts) {
-    return res
-      .status(429)
-      .json({ error: 'Too many login attempts, please try again later' });
-  }
-
-  return next();
+  };
 }
 
-module.exports = { loginRateLimiter };
+const loginRateLimiter = makeRateLimiter(5);
+const credChangeLimiter = makeRateLimiter(10);
+
+module.exports = { loginRateLimiter, credChangeLimiter };

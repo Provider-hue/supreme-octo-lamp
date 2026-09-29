@@ -92,6 +92,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
     <button onclick="show('addCustomer',this);closeSidebar()">&#65291; <span>Add Customer</span></button>
     <button onclick="show('customerManage',this);closeSidebar()">&#9673; <span>Customer Manage</span></button>
     <button onclick="show('broadcast',this);closeSidebar()">&#9881; <span>Drip Broadcast</span></button>
+    <button onclick="show('credentials',this);closeSidebar();loadCredUser()">&#128274; <span>Credentials</span></button>
     <button onclick="window.open('/whatsapp.html','_blank');closeSidebar()">&#128172; <span>WhatsApp Bot</span></button>
   </nav>
   <button class="logout" onclick="logout()">&crarr; <span>Logout</span></button>
@@ -273,6 +274,21 @@ Contact us to book your appointment. ✨</textarea>
   </div>
 </section>
 
+<section id="credentials" class="section">
+  <div class="top"><div><h2>Change Credentials</h2><p>Change the admin username and password — stored in the app, no redeployment needed.</p></div></div>
+  <div class="panel form">
+    <div class="notice">Credentials are stored <b>hashed</b> in the database and take effect at the <b>next login</b>. Currently signed in as: <b id="credWho">…</b>. New password must be at least 8 characters. Sessions already logged in stay valid until they expire or log out.</div>
+    <div class="form-grid">
+      <div class="form-group"><label>Current Username *</label><input id="cCurUser" autocomplete="username"></div>
+      <div class="form-group"><label>Current Password *</label><input id="cCurPass" type="password" autocomplete="current-password"></div>
+      <div class="form-group"><label>New Username (blank = keep current)</label><input id="cNewUser" autocomplete="off" placeholder="Min 3 characters"></div>
+      <div class="form-group"><label>New Password (blank = keep current)</label><input id="cNewPass" type="password" autocomplete="new-password" placeholder="Min 8 characters"></div>
+      <div class="form-group"><label>Confirm New Password</label><input id="cNewPass2" type="password" autocomplete="new-password"></div>
+    </div>
+    <div class="form-actions"><button class="secondary" onclick="clearCredForm()">Clear</button><button class="primary" id="credBtn" onclick="saveCredentials()">Update Credentials</button></div>
+  </div>
+</section>
+
 </main>
 </div>
 
@@ -416,6 +432,44 @@ function show(id,btn){
   window.scrollTo({top:0,behavior:'smooth'});
 }
 function logout(){localStorage.removeItem(TOKEN_KEY);location.replace('index.html')}
+
+/* ---------- change credentials (DB-backed, no redeploy) ---------- */
+let credCurrentUsername='';
+async function loadCredUser(){
+  try{
+    const m=await api('/admin/me');
+    credCurrentUsername=m.username||'';
+    document.getElementById('credWho').textContent=credCurrentUsername||'(unknown)';
+    document.getElementById('cCurUser').value=credCurrentUsername;
+  }catch(e){document.getElementById('credWho').textContent='(unavailable)'}
+}
+function clearCredForm(){
+  document.getElementById('cCurUser').value=credCurrentUsername;
+  ['cCurPass','cNewUser','cNewPass','cNewPass2'].forEach(id=>document.getElementById(id).value='');
+}
+async function saveCredentials(){
+  const currentUsername=document.getElementById('cCurUser').value.trim();
+  const currentPassword=document.getElementById('cCurPass').value;
+  const newUsername=document.getElementById('cNewUser').value.trim();
+  const newPassword=document.getElementById('cNewPass').value;
+  const confirmPass=document.getElementById('cNewPass2').value;
+  if(!currentUsername||!currentPassword){toast('Current username and current password are required.',true);return}
+  if(!newUsername&&!newPassword){toast('Enter a new username and/or a new password.',true);return}
+  if(newUsername&&newUsername.length<3){toast('New username must be at least 3 characters.',true);return}
+  if(newPassword){
+    if(newPassword.length<8){toast('New password must be at least 8 characters.',true);return}
+    if(newPassword!==confirmPass){toast('New passwords do not match.',true);return}
+  }
+  const btn=document.getElementById('credBtn');
+  btn.disabled=true;btn.textContent='Updating...';
+  try{
+    const r=await api('/admin/change-credentials',{method:'POST',body:JSON.stringify({currentUsername,currentPassword,newUsername:newUsername||undefined,newPassword:newPassword||undefined})});
+    toast('Credentials updated — the next login uses the new details');
+    clearCredForm();
+    if(r.username){credCurrentUsername=r.username;document.getElementById('credWho').textContent=r.username}
+  }catch(e){toast(e.message,true)}
+  finally{btn.disabled=false;btn.textContent='Update Credentials'}
+}
 function toggleSidebar(){
   document.getElementById('sidebar').classList.toggle('open');
   document.getElementById('sidebarOverlay').classList.toggle('show');
