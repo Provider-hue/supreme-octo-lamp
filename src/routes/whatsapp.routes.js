@@ -16,6 +16,7 @@ router.get('/marketing/status', auth, async (req, res, next) => {
       marketing: (await policy.isMarketingGloballyOn()) ? 'on' : 'off',
       env: policy.isMarketingEnvOn() ? 'on' : 'off',
       db: (await policy.isMarketingDbOn()) ? 'on' : 'off',
+      thankYou: (await policy.isThankYouDbOn()) ? 'on' : 'off',
       messaging: String(process.env.MESSAGING_STATUS ?? '1').trim() !== '0' ? 'on' : 'off',
     });
   } catch (err) {
@@ -36,6 +37,25 @@ router.post('/marketing/enable', auth, async (req, res, next) => {
   try {
     await policy.setMarketingGlobally(true);
     res.json({ marketing: 'on' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/* Thank-you-after-visit switch (AppSetting, instant, no redeploy) */
+router.post('/thankyou/disable', auth, async (req, res, next) => {
+  try {
+    await policy.setThankYouGlobally(false);
+    res.json({ thankYou: 'off' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/thankyou/enable', auth, async (req, res, next) => {
+  try {
+    await policy.setThankYouGlobally(true);
+    res.json({ thankYou: 'on' });
   } catch (err) {
     next(err);
   }

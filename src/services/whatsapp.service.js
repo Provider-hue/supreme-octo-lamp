@@ -316,8 +316,9 @@ async function logMessage({ userId, templateName, triggerType, status, messageTy
 }
 
 /* Single outbound chokepoint.
-   Order: type required → MESSAGING kill switch → (MARKETING: marketing switch +
-   central consent gate, fail closed) → connection → queue → MessageLog. */
+   Order: type required → MESSAGING kill switch → THANK_YOU_AUTO dashboard
+   switch → (MARKETING: marketing switch + central consent gate, fail closed)
+   → connection → queue → MessageLog. */
 async function deliver(toNumber, makePayload, opts = {}) {
   const { triggerType = 'MANUAL', userId = null, templateName = 'custom', messageType = null } = opts;
 
@@ -330,6 +331,11 @@ async function deliver(toNumber, makePayload, opts = {}) {
   // 2. global kill switch (all message types)
   if (!isMessagingOn()) {
     return { status: 'SKIPPED', providerMessageId: null, errorMessage: 'Messaging is off (MESSAGING_STATUS=0)' };
+  }
+
+  // 2b. thank-you switch (AppSetting, dashboard-flipped, instant, no redeploy)
+  if (triggerType === 'THANK_YOU_AUTO' && !(await policy.isThankYouDbOn())) {
+    return { status: 'SKIPPED', providerMessageId: null, errorMessage: 'Thank-you messages are off (dashboard switch)' };
   }
 
   // 3. MARKETING → central policy gate (consent/suppression/frequency), FAIL CLOSED

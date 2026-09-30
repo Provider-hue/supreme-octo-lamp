@@ -83,6 +83,30 @@ function invalidateToggleCache() {
   dbCache = { value: null, at: 0 };
 }
 
+/* ---------- thank-you switch (dashboard, instant, no redeploy) ----------
+   AppSetting.thankYouStatus: missing row = ON (default), 'off' = OFF.
+   DB error -> OFF (fail-closed): a skipped thank-you is recoverable,
+   an unwanted message is not. No cache -> dashboard flips apply instantly. */
+async function isThankYouDbOn() {
+  try {
+    const row = await prisma.appSetting.findUnique({ where: { key: 'thankYouStatus' } });
+    return row ? row.value !== 'off' : true;
+  } catch (e) {
+    console.error('thank-you toggle check failed (fail-closed)', e?.message || e);
+    return false;
+  }
+}
+
+async function setThankYouGlobally(on) {
+  await prisma.appSetting.upsert({
+    where: { key: 'thankYouStatus' },
+    create: { key: 'thankYouStatus', value: on ? 'on' : 'off' },
+    update: { value: on ? 'on' : 'off' },
+  });
+  audit(on ? 'THANK_YOU_ENABLED' : 'THANK_YOU_DISABLED', { actor: 'ADMIN' });
+  return on;
+}
+
 /* ---------- recipient sanity (mirrors toJid normalization) ---------- */
 function isValidPhone(wpNo) {
   let digits = String(wpNo || '').replace(/\D/g, '');
@@ -166,6 +190,8 @@ module.exports = {
   isMarketingDbOn,
   isMarketingGloballyOn,
   setMarketingGlobally,
+  isThankYouDbOn,
+  setThankYouGlobally,
   invalidateToggleCache,
   isValidPhone,
   evaluateMarketing,

@@ -693,6 +693,15 @@ async function toggleMarketingTurn(){
     refreshBroadcast();
   }catch(e){toast(e.message,true)}
 }
+async function toggleThankYouTurn(){
+  const on=bcLastStatus&&bcLastStatus.thankYou==='on';
+  if(on&&!confirm('Turn off the thank-you message after visits? Visits are still recorded normally.'))return;
+  try{
+    await api('/whatsapp/thankyou/'+(on?'disable':'enable'),{method:'POST'});
+    toast(on?'Thank-you messages turned off':'Thank-you messages turned on');
+    refreshBroadcast();
+  }catch(e){toast(e.message,true)}
+}
 function renderBroadcast(s){
   bcLastStatus=s;
   const pill=document.getElementById('bcPill');
@@ -710,11 +719,18 @@ function renderBroadcast(s){
   bcRenderBanner(c);
 
   const promoOn=s.marketing==='on';
+  const tyOn=s.thankYou==='on';
   const promoLine=`
+    <div style="font-size:12px;color:#888;margin-bottom:6px">Message switches — apply instantly, no redeploy:</div>
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+      <div style="min-width:190px">Marketing messages: <b style="color:${promoOn?'#47734b':'#a84b4b'}">${promoOn?'ON':'OFF'}</b></div>
+      <button class="small-btn" onclick="toggleMarketingTurn()">${promoOn?'&#9208; Turn off marketing':'&#9654; Turn on marketing'}</button>
+      <span style="font-size:12px;color:#888">Offers/broadcasts only — replies/appointments unaffected${s.messaging==='off'?' | ⚠ MESSAGING_STATUS=0 (everything off)':''}</span>
+    </div>
     <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
-      <div>Promotional sends: <b style="color:${promoOn?'#47734b':'#a84b4b'}">${promoOn?'ON':'OFF'}</b></div>
-      <button class="small-btn" onclick="toggleMarketingTurn()">${promoOn?'&#9208; Stop promotional sends':'&#9654; Resume promotional sends'}</button>
-      <span style="font-size:12px;color:#888">Offers only — replies/appointments unaffected${s.messaging==='off'?' | ⚠ MESSAGING_STATUS=0 (everything off)':''}</span>
+      <div style="min-width:190px">Thank-you after visit: <b style="color:${tyOn?'#47734b':'#a84b4b'}">${tyOn?'ON':'OFF'}</b></div>
+      <button class="small-btn" onclick="toggleThankYouTurn()">${tyOn?'&#9208; Turn off thank-you':'&#9654; Turn on thank-you'}</button>
+      <span style="font-size:12px;color:#888">Sent when a visit is recorded — visits always save either way</span>
     </div>`;
 
   const box=document.getElementById('bcStatus');

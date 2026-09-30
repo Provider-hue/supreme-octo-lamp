@@ -276,10 +276,12 @@ async function writeCampaignSkips(campaign) {
 async function getStatus() {
   const campaign = await activeCampaign();
   const marketingOn = await policy.isMarketingGloballyOn().catch(() => false);
+  const thankYouOn = await policy.isThankYouDbOn().catch(() => false);
   const whatsappState = {
     whatsapp: getWhatsappStatus().status,
     marketing: marketingOn ? 'on' : 'off',
     marketingEnv: policy.isMarketingEnvOn() ? 'on' : 'off',
+    thankYou: thankYouOn ? 'on' : 'off',
     messaging: String(process.env.MESSAGING_STATUS ?? '1').trim() !== '0' ? 'on' : 'off',
   };
   if (!campaign) return { campaign: null, ...whatsappState };
