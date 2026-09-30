@@ -6,3 +6,6 @@ node_modules/
 .qoder/
 .kilo/
 .wa_session/
+agent/
+.agents/
+.claude/

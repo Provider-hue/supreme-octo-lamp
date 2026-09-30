@@ -77,3 +77,16 @@ ALTER TABLE "MessageLog" ALTER COLUMN "messageType" SET DEFAULT 'TRANSACTIONAL':
 -- MARKETING_MIN_INTERVAL_HOURS/MARKETING_MAX_MESSAGES_30D/BROADCAST_DAILY_CAP added).
 -- Marketing toggle state at audit: AppSetting.marketingStatus = 'on'.
 ALTER TABLE "AppSetting" ENABLE ROW LEVEL SECURITY;
+
+-- =====================================================================
+-- 9. AppSetting INCIDENT (2026-09-30, from postgres_logs timeline)
+-- =====================================================================
+-- 08:19Z coworker MCP (oauth session) ran his 6-statement script on CL too:
+--       SKIPPED add (no-op), AppSetting CREATE (no-op), SettingAudit created.
+-- 08:25Z user ran undo "Drop the two tables I created" on CL via dashboard:
+--       DROP "SettingAudit"; DROP "AppSetting";  <-- AppSetting dropped by mistake
+-- 08:50Z restored via CREATE IF NOT EXISTS + ENABLE RLS + marketingStatus=on
+--       (structure verified identical; SettingAudit stays dropped = correct).
+-- Lesson: project-scoped undo scripts must name the database; never run a
+-- coworker's drop list on CL. AppSetting holds marketing toggle + adminAuth.
+ALTER TABLE "AppSetting" ENABLE ROW LEVEL SECURITY;
