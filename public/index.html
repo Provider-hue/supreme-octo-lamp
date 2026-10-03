@@ -82,6 +82,13 @@ input:focus{border-color:#e6003c;background:#fff;box-shadow:0 0 0 3px #e6003c18}
 .err{display:none;color:#c81b42;font-size:12px;margin:-8px 0 14px}
 .err.show{display:block;animation:shake .4s ease}
 
+.link{font-size:12px;color:#c81b42;font-weight:bold;cursor:pointer;background:none;border:0;padding:0;text-decoration:none}
+.link:hover{text-decoration:underline}
+.link:disabled{color:#aaa;cursor:default;text-decoration:none}
+#fpCode{text-align:center;font-size:26px;font-weight:bold;letter-spacing:11px;padding-left:22px}
+.fp-sub{color:#777;font-size:13px;line-height:1.65;margin:0 0 22px}
+.resend{display:block;width:100%;text-align:center;margin-top:14px}
+
 @media(max-width:720px){
   .box{grid-template-columns:1fr}
   .brand{padding:35px 28px;text-align:center;align-items:center;border-right:0;border-bottom:1px solid #f0eee9}
@@ -110,8 +117,8 @@ input:focus{border-color:#e6003c;background:#fff;box-shadow:0 0 0 3px #e6003c18}
 <section class="login">
   <div class="card">
     <span class="badge">Secure Admin Area</span>
-    <h2>Welcome Back</h2>
-    <p class="sub">Sign in to continue to your dashboard.</p>
+    <h2 id="cardTitle">Welcome Back</h2>
+    <p class="sub" id="cardSub">Sign in to continue to your dashboard.</p>
 
     <form id="f" novalidate>
       <label for="u">Admin Username</label>
@@ -132,12 +139,55 @@ input:focus{border-color:#e6003c;background:#fff;box-shadow:0 0 0 3px #e6003c18}
 
       <div class="actions">
         <label class="remember"><input type="checkbox" id="remember"> Remember me</label>
+        <button type="button" class="link" id="fpLink">Forgot password?</button>
       </div>
 
       <button class="btn" id="loginBtn" type="submit">
         <span class="spinner"></span>
         <span class="btn-label">LOGIN TO DASHBOARD &rarr;</span>
       </button>
+    </form>
+
+    <form id="fp" novalidate style="display:none">
+      <div id="fpStep1">
+        <p class="fp-sub">We will email a 6-digit verification code to the registered admin email address. Enter it on the next step to set a new password.</p>
+        <div class="err" id="fpErr1"></div>
+        <button class="btn" id="fpSendBtn" type="button">
+          <span class="spinner"></span>
+          <span class="btn-label">SEND VERIFICATION CODE &rarr;</span>
+        </button>
+      </div>
+
+      <div id="fpStep2" style="display:none">
+        <label for="fpCode">Verification Code</label>
+        <div class="field">
+          <input id="fpCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000">
+        </div>
+        <div class="err" id="fpErr2"></div>
+        <button class="btn" id="fpVerifyBtn" type="button">
+          <span class="spinner"></span>
+          <span class="btn-label">VERIFY CODE &rarr;</span>
+        </button>
+        <button type="button" class="link resend" id="fpResendBtn">Didn&rsquo;t get it? Resend code</button>
+      </div>
+
+      <div id="fpStep3" style="display:none">
+        <label for="fpNew">New Password</label>
+        <div class="field">
+          <input id="fpNew" type="password" autocomplete="new-password" placeholder="Min 8 characters">
+        </div>
+        <label for="fpNew2">Confirm New Password</label>
+        <div class="field">
+          <input id="fpNew2" type="password" autocomplete="new-password" placeholder="Repeat new password">
+        </div>
+        <div class="err" id="fpErr3"></div>
+        <button class="btn" id="fpResetBtn" type="button">
+          <span class="spinner"></span>
+          <span class="btn-label">RESET PASSWORD &rarr;</span>
+        </button>
+      </div>
+
+      <p class="note"><button type="button" class="link" id="fpBackBtn">&larr; Back to login</button></p>
     </form>
 
     <p class="note">This page is restricted to authorized administrators only. Unauthorized access is strictly prohibited.</p>
@@ -198,6 +248,134 @@ f.onsubmit=async ev=>{
     loginBtn.disabled=false;
   }
 };
+
+/* ---------- forgot password (3 steps: send code -> verify -> reset) ---------- */
+const fpForm=document.getElementById('fp');
+const fpTitle=document.getElementById('cardTitle');
+const fpSub=document.getElementById('cardSub');
+const loginForm=f;
+
+function fpShowError(step,msg){
+  const box=document.getElementById('fpErr'+step);
+  box.textContent=msg||'';
+  box.classList.remove('show');
+  if(msg){void box.offsetWidth;box.classList.add('show')}
+}
+function fpBusy(btn,on){btn.classList.toggle('loading',on);btn.disabled=on}
+function fpStep(n){
+  for(let i=1;i<=3;i++)document.getElementById('fpStep'+i).style.display=(i===n?'block':'none');
+  fpShowError(n,'');
+}
+function fpOpen(){
+  loginForm.style.display='none';
+  fpForm.style.display='block';
+  fpTitle.textContent='Reset Password';
+  fpSub.textContent='Recover access to your admin account.';
+  fpStep(1);
+}
+function fpClose(){
+  fpForm.style.display='none';
+  loginForm.style.display='block';
+  fpTitle.textContent='Welcome Back';
+  fpSub.textContent='Sign in to continue to your dashboard.';
+}
+async function fpPost(path,body){
+  const res=await fetch(API_BASE+'/api/admin'+path,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+  });
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok)throw new Error(data.error||'Request failed. Please try again.');
+  return data;
+}
+
+document.getElementById('fpLink').addEventListener('click',fpOpen);
+document.getElementById('fpBackBtn').addEventListener('click',fpClose);
+
+let resendTimer=null;
+function fpStartResendCountdown(sec){
+  const btn=document.getElementById('fpResendBtn');
+  let left=sec;
+  btn.disabled=true;
+  btn.textContent=`Resend code in ${left}s`;
+  clearInterval(resendTimer);
+  resendTimer=setInterval(()=>{
+    left--;
+    if(left<=0){
+      clearInterval(resendTimer);
+      btn.disabled=false;
+      btn.textContent="Didn't get it? Resend code";
+    }else{
+      btn.textContent=`Resend code in ${left}s`;
+    }
+  },1000);
+}
+
+document.getElementById('fpSendBtn').addEventListener('click',async()=>{
+  const btn=document.getElementById('fpSendBtn');
+  fpShowError(1,'');
+  fpBusy(btn,true);
+  try{
+    await fpPost('/forgot-password/request',{});
+    fpStep(2);
+    fpStartResendCountdown(60);
+    document.getElementById('fpCode').focus();
+  }catch(err){
+    fpShowError(1,err.message);
+  }finally{
+    fpBusy(btn,false);
+  }
+});
+
+document.getElementById('fpResendBtn').addEventListener('click',async()=>{
+  const btn=document.getElementById('fpResendBtn');
+  fpShowError(2,'');
+  try{
+    await fpPost('/forgot-password/request',{});
+    fpStartResendCountdown(60);
+  }catch(err){
+    fpShowError(2,err.message);
+  }
+});
+
+document.getElementById('fpVerifyBtn').addEventListener('click',async()=>{
+  const btn=document.getElementById('fpVerifyBtn');
+  const code=document.getElementById('fpCode').value.trim();
+  if(!/^\d{6}$/.test(code)){fpShowError(2,'Enter the 6-digit code from your email.');return}
+  fpShowError(2,'');
+  fpBusy(btn,true);
+  try{
+    await fpPost('/forgot-password/verify',{code});
+    fpStep(3);
+    document.getElementById('fpNew').focus();
+  }catch(err){
+    fpShowError(2,err.message);
+  }finally{
+    fpBusy(btn,false);
+  }
+});
+
+document.getElementById('fpCode').addEventListener('input',e=>{
+  e.target.value=e.target.value.replace(/\D/g,'').slice(0,6);
+});
+
+document.getElementById('fpResetBtn').addEventListener('click',async()=>{
+  const btn=document.getElementById('fpResetBtn');
+  const pw=document.getElementById('fpNew').value;
+  const pw2=document.getElementById('fpNew2').value;
+  if(pw.length<8){fpShowError(3,'New password must be at least 8 characters.');return}
+  if(pw!==pw2){fpShowError(3,'Passwords do not match.');return}
+  fpShowError(3,'');
+  fpBusy(btn,true);
+  try{
+    await fpPost('/forgot-password/reset',{newPassword:pw});
+    fpClose();
+    showError('Password updated — sign in with your new password.');
+  }catch(err){
+    fpShowError(3,err.message);
+  }finally{
+    fpBusy(btn,false);
+  }
+});
 </script>
 
 </body>

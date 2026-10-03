@@ -28,5 +28,14 @@ function makeRateLimiter(maxAttempts) {
 
 const loginRateLimiter = makeRateLimiter(5);
 const credChangeLimiter = makeRateLimiter(10);
+const otpRequestLimiter = makeRateLimiter(3);
+const otpVerifyLimiter = makeRateLimiter(8);
+const otpResetLimiter = makeRateLimiter(5);
 
-module.exports = { loginRateLimiter, credChangeLimiter };
+module.exports = {
+  loginRateLimiter,
+  credChangeLimiter,
+  otpRequestLimiter,
+  otpVerifyLimiter,
+  otpResetLimiter,
+};

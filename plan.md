@@ -31,8 +31,8 @@ This document is written for an autonomous coding agent. Follow phases in order 
 DATABASE_URL=              # Postgres connection string (pooled, for serverless)
 DIRECT_URL=                # Postgres direct connection (for Prisma migrations)
 JWT_SECRET=                # random 32+ char string
-ADMIN_USERNAME=
-ADMIN_PASSWORD_HASH=       # bcrypt hash, never store plaintext
+ADMIN_USERNAME=            # name only — the password lives in Supabase (AppSetting.adminAuth)
+# ADMIN_PASSWORD_HASH=     # transitional bootstrap hash; delete once AppSetting.adminAuth exists
 WHATSAPP_PHONE_NUMBER_ID=  # from Meta App dashboard
 WHATSAPP_ACCESS_TOKEN=     # permanent token (System User token, not temp)
 WHATSAPP_BUSINESS_ACCOUNT_ID=
